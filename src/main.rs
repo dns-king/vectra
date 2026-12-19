@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{
     fs::File,
@@ -7,7 +7,34 @@ use std::{
     path::PathBuf,
     time::Instant,
 };
-use vectra::{EmbeddingRuntime, RuntimeConfig, fingerprint::sha256_file};
+use vectra::{EmbeddingRole, EmbeddingRuntime, ModelKind, RuntimeConfig, fingerprint::sha256_file};
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliModel {
+    Minilm,
+    MultilingualE5Small,
+}
+impl From<CliModel> for ModelKind {
+    fn from(value: CliModel) -> Self {
+        match value {
+            CliModel::Minilm => Self::MiniLm,
+            CliModel::MultilingualE5Small => Self::MultilingualE5Small,
+        }
+    }
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum CliRole {
+    Query,
+    Passage,
+}
+impl From<CliRole> for EmbeddingRole {
+    fn from(value: CliRole) -> Self {
+        match value {
+            CliRole::Query => Self::Query,
+            CliRole::Passage => Self::Passage,
+        }
+    }
+}
 
 #[derive(Parser)]
 struct Cli {
@@ -15,14 +42,22 @@ struct Cli {
     model_dir: Option<PathBuf>,
     #[arg(long, global = true)]
     offline: bool,
-    #[arg(long, global = true, default_value = vectra::MODEL_REVISION)]
-    revision: String,
+    #[arg(long, global = true)]
+    revision: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
 #[derive(Subcommand)]
 enum Command {
+    Models {
+        #[command(subcommand)]
+        command: ModelsCommand,
+    },
     Embed {
+        #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
+        model: CliModel,
+        #[arg(long, value_enum, default_value_t = CliRole::Query)]
+        role: CliRole,
         #[arg(long, conflicts_with = "input_file")]
         text: Option<String>,
         #[arg(long)]
@@ -33,6 +68,10 @@ enum Command {
         batch_size: usize,
     },
     Bench {
+        #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
+        model: CliModel,
+        #[arg(long, value_enum, default_value_t = CliRole::Query)]
+        role: CliRole,
         #[arg(long)]
         input_file: PathBuf,
         #[arg(long, default_value = "1,2,4,8", value_delimiter = ',')]
@@ -47,6 +86,10 @@ enum Command {
         output: Option<PathBuf>,
     },
 }
+#[derive(Subcommand)]
+enum ModelsCommand {
+    List,
+}
 #[derive(Serialize)]
 struct Record<'a> {
     text: &'a str,
@@ -55,11 +98,22 @@ struct Record<'a> {
 #[derive(Serialize)]
 struct BenchRecord {
     model: vectra::ModelMetadata,
+    embedding_role: &'static str,
     batch_size: usize,
     configuration_order: Vec<usize>,
     configuration_position: usize,
     dataset_sha256: String,
     input_sequence_lengths: Vec<usize>,
+    warmup_start_unix_ms: u64,
+    measurement_start_unix_ms: u64,
+    measurement_end_unix_ms: u64,
+    batch_input_indices: Vec<Vec<usize>>,
+    batch_sequence_lengths: Vec<Vec<usize>>,
+    batch_padding_ratios: Vec<f64>,
+    padding_ratio: f64,
+    average_sequence_length: f64,
+    minimum_sequence_length: usize,
+    maximum_sequence_length: usize,
     load_ms: f64,
     warmup_iterations: usize,
     minimum_measured_batches_per_trial: usize,
@@ -86,6 +140,8 @@ struct BenchRecord {
 #[derive(Serialize)]
 struct TrialRecord {
     trial: usize,
+    start_unix_ms: u64,
+    end_unix_ms: u64,
     latencies_ms: Vec<f64>,
     elapsed_ms: f64,
     average_ms: f64,
@@ -96,6 +152,13 @@ struct TrialRecord {
 }
 fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[((sorted.len() as f64 * p).ceil() as usize).saturating_sub(1)]
+}
+fn unix_ms() -> Result<u64> {
+    Ok(u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )?)
 }
 fn command_output(program: &str, args: &[&str]) -> Option<String> {
     let output = std::process::Command::new(program)
@@ -128,13 +191,25 @@ fn output(path: Option<PathBuf>) -> Result<Box<dyn Write>> {
 }
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let config = RuntimeConfig {
-        model_dir: cli.model_dir,
+    let config_for = |model: ModelKind| RuntimeConfig {
+        model_dir: cli.model_dir.clone(),
         offline: cli.offline,
-        revision: cli.revision,
+        revision: cli
+            .revision
+            .clone()
+            .unwrap_or_else(|| model.revision().into()),
     };
     match cli.command {
+        Command::Models {
+            command: ModelsCommand::List,
+        } => {
+            let models = [ModelKind::MiniLm, ModelKind::MultilingualE5Small];
+            serde_json::to_writer_pretty(std::io::stdout(), &models.map(|m| serde_json::json!({"name":m.name(),"model_id":m.id(),"revision":m.revision(),"architecture":"BertModel","tokenizer":m.tokenizer_type(),"dimension":vectra::DIMENSION,"max_tokens":m.max_tokens()})))?;
+            println!();
+        }
         Command::Embed {
+            model,
+            role,
             text,
             input_file,
             output: out,
@@ -150,10 +225,11 @@ fn main() -> Result<()> {
                 (_, Some(p)) => lines(&p)?,
                 _ => unreachable!(),
             };
-            let runtime = EmbeddingRuntime::load(config)?;
+            let kind = ModelKind::from(model);
+            let runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
             let mut writer = output(out)?;
             for chunk in texts.chunks(batch_size) {
-                let embeddings = runtime.embed_batch(chunk)?;
+                let embeddings = runtime.embed_batch_with_role(chunk, role.into())?;
                 for (text, embedding) in chunk.iter().zip(&embeddings) {
                     serde_json::to_writer(
                         &mut writer,
@@ -167,6 +243,8 @@ fn main() -> Result<()> {
             }
         }
         Command::Bench {
+            model,
+            role,
             input_file,
             batch_sizes,
             warmup,
@@ -185,7 +263,8 @@ fn main() -> Result<()> {
             let dataset_sha256 = sha256_file(&input_file)?;
             let texts = lines(&input_file)?;
             let start = Instant::now();
-            let runtime = EmbeddingRuntime::load(config)?;
+            let kind = ModelKind::from(model);
+            let runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
             let load_ms = start.elapsed().as_secs_f64() * 1000.0;
             let maximum_batch = *batch_sizes.iter().max().context("no batch sizes")?;
             let repetitions = (maximum_batch * iterations).div_ceil(texts.len()).max(1);
@@ -195,7 +274,7 @@ fn main() -> Result<()> {
                 .take(repetitions * texts.len())
                 .cloned()
                 .collect();
-            let lengths = runtime.token_lengths(&workload)?;
+            let lengths = runtime.token_lengths_with_role(&workload, role.into())?;
             let cpu_model = command_output(
                 "powershell",
                 &[
@@ -216,29 +295,55 @@ fn main() -> Result<()> {
             let rustc_version = command_output("rustc", &["--version"]);
             let mut writer = output(out)?;
             for (position, &size) in batch_sizes.iter().enumerate() {
+                let batch_input_indices: Vec<Vec<usize>> = (0..workload.len())
+                    .collect::<Vec<_>>()
+                    .chunks(size)
+                    .map(|chunk| chunk.iter().map(|index| index % texts.len()).collect())
+                    .collect();
+                let batch_sequence_lengths: Vec<Vec<usize>> =
+                    lengths.chunks(size).map(<[usize]>::to_vec).collect();
+                let batch_padding_ratios: Vec<f64> = batch_sequence_lengths
+                    .iter()
+                    .map(|batch| {
+                        let actual: usize = batch.iter().sum();
+                        let padded = batch.iter().max().copied().unwrap_or(0) * batch.len();
+                        (padded - actual) as f64 / padded as f64
+                    })
+                    .collect();
+                let actual_tokens: usize = lengths.iter().sum();
+                let padded_tokens: usize = batch_sequence_lengths
+                    .iter()
+                    .map(|batch| batch.iter().max().copied().unwrap_or(0) * batch.len())
+                    .sum();
+                let warmup_start_unix_ms = unix_ms()?;
                 for i in 0..warmup {
                     let start = (i * size) % workload.len();
                     let batch: Vec<String> = (0..size)
                         .map(|j| workload[(start + j) % workload.len()].clone())
                         .collect();
-                    runtime.embed_batch(&batch)?;
+                    runtime.embed_batch_with_role(&batch, role.into())?;
                 }
                 let mut trial_records = Vec::with_capacity(trials);
                 let mut all_latencies = Vec::new();
+                let measurement_start_unix_ms = unix_ms()?;
                 for trial in 0..trials {
                     let mut latencies = Vec::with_capacity(workload.len().div_ceil(size));
+                    let trial_wall_start = unix_ms()?;
                     let trial_start = Instant::now();
                     for chunk in workload.chunks(size) {
                         let batch_start = Instant::now();
-                        runtime.embed_batch(chunk)?;
+                        runtime.embed_batch_with_role(chunk, role.into())?;
                         latencies.push(batch_start.elapsed().as_secs_f64() * 1000.0);
                     }
                     let elapsed_ms = trial_start.elapsed().as_secs_f64() * 1000.0;
+                    let trial_wall_end = unix_ms()?;
                     let mut sorted = latencies.clone();
                     sorted.sort_by(f64::total_cmp);
                     let token_count: usize = lengths.iter().sum();
                     trial_records.push(TrialRecord {
                         trial: trial + 1,
+                        start_unix_ms: trial_wall_start,
+                        end_unix_ms: trial_wall_end,
                         average_ms: latencies.iter().sum::<f64>() / latencies.len() as f64,
                         p50_ms: percentile(&sorted, 0.5),
                         p95_ms: percentile(&sorted, 0.95),
@@ -249,6 +354,7 @@ fn main() -> Result<()> {
                     });
                     all_latencies.extend(latencies);
                 }
+                let measurement_end_unix_ms = unix_ms()?;
                 let total_elapsed_ms: f64 = trial_records.iter().map(|r| r.elapsed_ms).sum();
                 let total_documents = workload.len() * trials;
                 let total_tokens = lengths.iter().sum::<usize>() * trials;
@@ -256,10 +362,24 @@ fn main() -> Result<()> {
                 sorted.sort_by(f64::total_cmp);
                 let record = BenchRecord {
                     model: runtime.metadata().clone(),
+                    embedding_role: match role {
+                        CliRole::Query => "query",
+                        CliRole::Passage => "passage",
+                    },
                     batch_size: size,
                     configuration_order: batch_sizes.clone(),
                     configuration_position: position + 1,
                     input_sequence_lengths: lengths.clone(),
+                    warmup_start_unix_ms,
+                    measurement_start_unix_ms,
+                    measurement_end_unix_ms,
+                    batch_input_indices,
+                    batch_sequence_lengths,
+                    batch_padding_ratios,
+                    padding_ratio: (padded_tokens - actual_tokens) as f64 / padded_tokens as f64,
+                    average_sequence_length: actual_tokens as f64 / lengths.len() as f64,
+                    minimum_sequence_length: *lengths.iter().min().context("empty lengths")?,
+                    maximum_sequence_length: *lengths.iter().max().context("empty lengths")?,
                     dataset_sha256: dataset_sha256.clone(),
                     load_ms,
                     warmup_iterations: warmup,

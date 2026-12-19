@@ -1,4 +1,6 @@
 /target/
+__pycache__/
+*.pyc
 /AGENTS.md
 /docs/PROJECT_SPEC.md
 /.hf-home/

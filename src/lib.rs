@@ -3,12 +3,12 @@ use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config};
 use hf_hub::api::sync::ApiBuilder;
-use hf_hub::{Repo, RepoType};
+use hf_hub::{Cache, Repo, RepoType};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tokenizers::{PaddingDirection, PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 pub mod fingerprint;
-use fingerprint::{ArtifactFingerprints, fingerprint_files};
+use fingerprint::{ArtifactFingerprints, fingerprint_named_files};
 
 pub const MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
 pub const MODEL_REVISION: &str = "0b6dc4ef7c29dba0d2e99a5db0c855c3102310d8";
@@ -16,6 +16,65 @@ pub const PINNED_ARTIFACT_SHA256: &str =
     "4e97e813da90749eeb1fa71df3bb8da6d989c01e015d9187c2ee68e6b324437a";
 pub const MAX_TOKENS: usize = 256;
 pub const DIMENSION: usize = 384;
+pub const E5_MODEL_ID: &str = "intfloat/multilingual-e5-small";
+pub const E5_MODEL_REVISION: &str = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
+pub const E5_PINNED_ARTIFACT_SHA256: &str =
+    "bff56fde738162918daebbd4c1f40c15c806db4b007026e0032b23c3e0746133";
+pub const E5_MAX_TOKENS: usize = 512;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelKind {
+    MiniLm,
+    MultilingualE5Small,
+}
+
+impl ModelKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MiniLm => "minilm",
+            Self::MultilingualE5Small => "multilingual-e5-small",
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::MiniLm => MODEL_ID,
+            Self::MultilingualE5Small => E5_MODEL_ID,
+        }
+    }
+    pub fn revision(self) -> &'static str {
+        match self {
+            Self::MiniLm => MODEL_REVISION,
+            Self::MultilingualE5Small => E5_MODEL_REVISION,
+        }
+    }
+    pub fn max_tokens(self) -> usize {
+        match self {
+            Self::MiniLm => MAX_TOKENS,
+            Self::MultilingualE5Small => E5_MAX_TOKENS,
+        }
+    }
+    pub fn tokenizer_type(self) -> &'static str {
+        match self {
+            Self::MiniLm => "WordPiece",
+            Self::MultilingualE5Small => "XLMRobertaTokenizer (Unigram)",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmbeddingRole {
+    Query,
+    Passage,
+}
+
+impl EmbeddingRole {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Query => "query: ",
+            Self::Passage => "passage: ",
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
@@ -34,6 +93,15 @@ impl Default for RuntimeConfig {
     }
 }
 
+impl RuntimeConfig {
+    pub fn for_model(model: ModelKind) -> Self {
+        Self {
+            revision: model.revision().into(),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Embedding {
     pub values: Vec<f32>,
@@ -41,12 +109,15 @@ pub struct Embedding {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ModelMetadata {
+    pub model_name: &'static str,
     pub model_id: Option<String>,
     pub revision: Option<String>,
     pub artifact_equivalent_revision: Option<String>,
     pub source: &'static str,
     pub verification: &'static str,
     pub artifacts: ArtifactFingerprints,
+    pub architecture: &'static str,
+    pub tokenizer_type: &'static str,
     pub dimension: usize,
     pub max_tokens: usize,
     pub device: &'static str,
@@ -54,60 +125,79 @@ pub struct ModelMetadata {
 
 pub struct EmbeddingRuntime {
     model: BertModel,
+    kind: ModelKind,
     tokenizer: Tokenizer,
     metadata: ModelMetadata,
 }
 
-fn model_files(config: &RuntimeConfig) -> Result<[PathBuf; 3]> {
-    let names = ["config.json", "tokenizer.json", "model.safetensors"];
+fn model_files(config: &RuntimeConfig, model: ModelKind) -> Result<Vec<(&'static str, PathBuf)>> {
+    let mut names = vec!["config.json", "tokenizer.json", "model.safetensors"];
+    if model == ModelKind::MultilingualE5Small {
+        names.extend([
+            "1_Pooling/config.json",
+            "sentence_bert_config.json",
+            "special_tokens_map.json",
+            "tokenizer_config.json",
+        ]);
+    }
     if let Some(dir) = &config.model_dir {
-        return Ok(names.map(|name| dir.join(name)));
+        return Ok(names
+            .into_iter()
+            .map(|name| (name, dir.join(name)))
+            .collect());
     }
     ensure!(
         config.revision.len() == 40 && config.revision.bytes().all(|b| b.is_ascii_hexdigit()),
         "Hugging Face revision must be an immutable 40-character commit SHA"
     );
-    let repo = Repo::with_revision(MODEL_ID.into(), RepoType::Model, config.revision.clone());
+    let repo = Repo::with_revision(model.id().into(), RepoType::Model, config.revision.clone());
     if config.offline {
-        let cache = hf_hub::Cache::from_env();
-        let repo = cache.repo(repo);
-        let files = [
-            repo.get(names[0]).with_context(|| {
-                format!(
-                    "{} is absent from the local Hugging Face cache for revision {}",
-                    names[0], config.revision
-                )
-            })?,
-            repo.get(names[1]).with_context(|| {
-                format!(
-                    "{} is absent from the local Hugging Face cache for revision {}",
-                    names[1], config.revision
-                )
-            })?,
-            repo.get(names[2]).with_context(|| {
-                format!(
-                    "{} is absent from the local Hugging Face cache for revision {}",
-                    names[2], config.revision
-                )
-            })?,
-        ];
+        let cache = Cache::from_env();
+        let files = names
+            .into_iter()
+            .map(|name| {
+                cached_pinned_file(&cache, &repo, &config.revision, name)
+                    .with_context(|| {
+                        format!(
+                            "{name} is absent from the local Hugging Face cache for revision {}",
+                            config.revision
+                        )
+                    })
+                    .map(|path| (name, path))
+            })
+            .collect::<Result<Vec<_>>>()?;
         verify_hub_paths(&files, &config.revision)?;
         return Ok(files);
     }
-    let api = ApiBuilder::from_env().build()?.repo(repo);
-    let files = [api.get(names[0])?, api.get(names[1])?, api.get(names[2])?];
+    let cache = Cache::from_env();
+    let api = ApiBuilder::from_env()
+        .with_retries(2)
+        .build()?
+        .repo(repo.clone());
+    let files = names
+        .into_iter()
+        .map(|name| {
+            cached_pinned_file(&cache, &repo, &config.revision, name)
+                .map(Ok)
+                .unwrap_or_else(|| api.get(name))
+                .map(|path| (name, path))
+                .with_context(|| format!("failed to acquire {name}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
     verify_hub_paths(&files, &config.revision)?;
     Ok(files)
 }
 
-fn verify_hub_paths(files: &[PathBuf; 3], revision: &str) -> Result<()> {
-    for file in files {
-        let snapshot = file
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|v| v.to_str());
+fn cached_pinned_file(cache: &Cache, repo: &Repo, revision: &str, name: &str) -> Option<PathBuf> {
+    let cached = cache.repo(repo.clone());
+    let exact = cached.pointer_path(revision).join(name);
+    if exact.is_file() { Some(exact) } else { None }
+}
+
+fn verify_hub_paths(files: &[(&str, PathBuf)], revision: &str) -> Result<()> {
+    for (name, file) in files {
         ensure!(
-            snapshot == Some(revision),
+            file.ends_with(Path::new("snapshots").join(revision).join(name)),
             "cached file is not from configured revision: {}",
             file.display()
         );
@@ -153,61 +243,147 @@ pub fn normalize_l2(values: &mut [f32]) -> Result<()> {
 
 impl EmbeddingRuntime {
     pub fn load(config: RuntimeConfig) -> Result<Self> {
-        let [config_path, tokenizer_path, weights_path] = model_files(&config)?;
-        let artifacts = fingerprint_files(&[
-            config_path.clone(),
-            tokenizer_path.clone(),
-            weights_path.clone(),
-        ])?;
+        Self::load_model(config, ModelKind::MiniLm)
+    }
+
+    pub fn load_model(config: RuntimeConfig, kind: ModelKind) -> Result<Self> {
+        let files = model_files(&config, kind)?;
+        let config_path = &files[0].1;
+        let tokenizer_path = &files[1].1;
+        let weights_path = &files[2].1;
+        for (name, path) in &files {
+            ensure!(
+                path.metadata()?.len() > 0,
+                "model artifact is empty: {name}"
+            );
+        }
+        let artifacts = fingerprint_named_files(&files)?;
         let local = config.model_dir.is_some();
-        let equivalent = artifacts.overall_sha256 == PINNED_ARTIFACT_SHA256;
-        let model_config: Config = serde_json::from_slice(&std::fs::read(&config_path)?)?;
+        let expected = match kind {
+            ModelKind::MiniLm => PINNED_ARTIFACT_SHA256,
+            ModelKind::MultilingualE5Small => E5_PINNED_ARTIFACT_SHA256,
+        };
+        if !local && config.revision == kind.revision() {
+            ensure!(
+                artifacts.overall_sha256 == expected,
+                "pinned model artifact fingerprint mismatch"
+            );
+        }
+        let equivalent = artifacts.overall_sha256 == expected;
+        let model_config: Config = serde_json::from_slice(&std::fs::read(config_path)?)?;
         ensure!(
             model_config.hidden_size == DIMENSION,
             "expected {DIMENSION} hidden dimensions"
         );
         ensure!(
-            model_config.max_position_embeddings >= MAX_TOKENS,
+            model_config.max_position_embeddings >= kind.max_tokens(),
             "model position limit is too small"
         );
+        if kind == ModelKind::MultilingualE5Small {
+            ensure!(
+                model_config.num_hidden_layers == 12
+                    && model_config.num_attention_heads == 12
+                    && model_config.intermediate_size == 1536
+                    && model_config.vocab_size == 250037
+                    && model_config.max_position_embeddings == 512
+                    && model_config.type_vocab_size == 2,
+                "multilingual E5 BERT configuration mismatch"
+            );
+            ensure!(
+                model_config.model_type.as_deref() == Some("bert"),
+                "multilingual E5 must declare BERT model type"
+            );
+            let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(config_path)?)?;
+            ensure!(
+                raw["architectures"][0] == "BertModel"
+                    && raw["tokenizer_class"] == "XLMRobertaTokenizer",
+                "multilingual E5 architecture/tokenizer declaration mismatch"
+            );
+            let read_json = |name: &str| -> Result<serde_json::Value> {
+                let path = files
+                    .iter()
+                    .find(|(entry, _)| *entry == name)
+                    .map(|(_, path)| path)
+                    .context("required E5 sidecar missing")?;
+                Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+            };
+            ensure!(
+                read_json("tokenizer_config.json")?["model_max_length"] == 512,
+                "E5 tokenizer limit mismatch"
+            );
+            ensure!(
+                read_json("special_tokens_map.json")?["pad_token"] == "<pad>",
+                "E5 pad token mismatch"
+            );
+            ensure!(
+                read_json("sentence_bert_config.json")?["max_seq_length"] == 512,
+                "E5 sentence length mismatch"
+            );
+            let pooling = read_json("1_Pooling/config.json")?;
+            ensure!(
+                pooling["pooling_mode_mean_tokens"] == true
+                    && pooling["pooling_mode_cls_token"] == false,
+                "E5 pooling configuration mismatch"
+            );
+        }
         let mut tokenizer =
-            Tokenizer::from_file(&tokenizer_path).map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
+            Tokenizer::from_file(tokenizer_path).map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
+        let (pad_id, pad_token) = match kind {
+            ModelKind::MiniLm => (u32::try_from(model_config.pad_token_id)?, "[PAD]"),
+            ModelKind::MultilingualE5Small => {
+                ensure!(
+                    model_config.pad_token_id == 0,
+                    "unexpected E5 config pad_token_id"
+                );
+                ensure!(
+                    tokenizer.token_to_id("<s>") == Some(0)
+                        && tokenizer.token_to_id("</s>") == Some(2),
+                    "E5 special token IDs mismatch"
+                );
+                let id = tokenizer
+                    .token_to_id("<pad>")
+                    .context("E5 tokenizer lacks <pad>")?;
+                ensure!(id == 1, "E5 tokenizer pad ID mismatch");
+                (id, "<pad>")
+            }
+        };
         tokenizer
             .with_truncation(Some(TruncationParams {
-                max_length: MAX_TOKENS,
+                max_length: kind.max_tokens(),
                 ..Default::default()
             }))
             .map_err(|e| anyhow::anyhow!("truncation: {e}"))?;
-        let pad_id = u32::try_from(model_config.pad_token_id)?;
         tokenizer.with_padding(Some(PaddingParams {
             strategy: PaddingStrategy::BatchLongest,
             direction: PaddingDirection::Right,
             pad_id,
-            pad_token: "[PAD]".into(),
+            pad_token: pad_token.into(),
             ..Default::default()
         }));
         let device = Device::Cpu;
         // SAFETY: Candle memory maps a validated, existing Safetensors file; the model retains mapped weights.
         let vb = unsafe {
             VarBuilder::from_mmaped_safetensors(
-                std::slice::from_ref(&weights_path),
+                std::slice::from_ref(weights_path),
                 DType::F32,
                 &device,
             )?
         };
         let model = BertModel::load(vb, &model_config)?;
         ensure!(
-            fingerprint_files(&[config_path, tokenizer_path, weights_path])? == artifacts,
+            fingerprint_named_files(&files)? == artifacts,
             "model artifacts changed during loading"
         );
         Ok(Self {
             model,
+            kind,
             tokenizer,
             metadata: ModelMetadata {
-                model_id: if local { None } else { Some(MODEL_ID.into()) },
+                model_name: kind.name(),
+                model_id: if local { None } else { Some(kind.id().into()) },
                 revision: if local { None } else { Some(config.revision) },
                 artifact_equivalent_revision: if equivalent {
-                    Some(MODEL_REVISION.into())
+                    Some(kind.revision().into())
                 } else {
                     None
                 },
@@ -226,8 +402,10 @@ impl EmbeddingRuntime {
                     "commit_path_and_sha256"
                 },
                 artifacts,
+                architecture: "BertModel",
+                tokenizer_type: kind.tokenizer_type(),
                 dimension: DIMENSION,
-                max_tokens: MAX_TOKENS,
+                max_tokens: kind.max_tokens(),
                 device: "cpu",
             },
         })
@@ -240,39 +418,70 @@ impl EmbeddingRuntime {
         self.metadata.dimension
     }
     pub fn embed(&self, text: &str) -> Result<Embedding> {
-        self.embed_batch(&[text.to_owned()])?
+        self.embed_with_role(text, EmbeddingRole::Query)
+    }
+    pub fn embed_with_role(&self, text: &str, role: EmbeddingRole) -> Result<Embedding> {
+        self.embed_batch_with_role(&[text.to_owned()], role)?
             .into_iter()
             .next()
             .context("missing embedding")
     }
     pub fn token_lengths(&self, texts: &[String]) -> Result<Vec<usize>> {
+        self.token_lengths_with_role(texts, EmbeddingRole::Query)
+    }
+    pub fn token_lengths_with_role(
+        &self,
+        texts: &[String],
+        role: EmbeddingRole,
+    ) -> Result<Vec<usize>> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let encodings = self.encode(texts)?;
+        let encodings = self.encode(texts, role)?;
         Ok(encodings
             .iter()
             .map(|e| e.get_attention_mask().iter().map(|&v| v as usize).sum())
             .collect())
     }
-    fn encode(&self, texts: &[String]) -> Result<Vec<tokenizers::Encoding>> {
+    fn encode(&self, texts: &[String], role: EmbeddingRole) -> Result<Vec<tokenizers::Encoding>> {
         ensure!(
             texts.iter().all(|s| !s.trim().is_empty()),
             "empty text is not supported"
         );
+        let inputs = if self.kind == ModelKind::MultilingualE5Small {
+            ensure!(
+                texts
+                    .iter()
+                    .all(|s| !s.starts_with("query: ") && !s.starts_with("passage: ")),
+                "E5 input already has a task prefix; pass raw text with an explicit role"
+            );
+            texts
+                .iter()
+                .map(|s| format!("{}{}", role.prefix(), s))
+                .collect()
+        } else {
+            texts.to_vec()
+        };
         self.tokenizer
-            .encode_batch(texts.to_vec(), true)
+            .encode_batch(inputs, true)
             .map_err(|e| anyhow::anyhow!("tokenization: {e}"))
     }
     pub fn embed_batch(&self, texts: &[String]) -> Result<Vec<Embedding>> {
+        self.embed_batch_with_role(texts, EmbeddingRole::Query)
+    }
+    pub fn embed_batch_with_role(
+        &self,
+        texts: &[String],
+        role: EmbeddingRole,
+    ) -> Result<Vec<Embedding>> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let encodings = self.encode(texts)?;
+        let encodings = self.encode(texts, role)?;
         let batch = encodings.len();
         let sequence = encodings[0].len();
         ensure!(
-            sequence > 0 && sequence <= MAX_TOKENS,
+            sequence > 0 && sequence <= self.metadata.max_tokens,
             "invalid sequence length"
         );
         let flatten = |f: fn(&tokenizers::Encoding) -> &[u32]| -> Vec<u32> {
@@ -332,13 +541,55 @@ mod tests {
         let config = RuntimeConfig::default();
         assert_eq!(config.revision, MODEL_REVISION);
         let files = ["config.json", "tokenizer.json", "model.safetensors"].map(|name| {
-            PathBuf::from("cache")
-                .join("snapshots")
-                .join(MODEL_REVISION)
-                .join(name)
+            (
+                name,
+                PathBuf::from("cache")
+                    .join("snapshots")
+                    .join(MODEL_REVISION)
+                    .join(name),
+            )
         });
         verify_hub_paths(&files, MODEL_REVISION)?;
         assert!(verify_hub_paths(&files, "1110a243fdf4706b3f48f1d95db1a4f5529b4d41").is_err());
+        Ok(())
+    }
+    #[test]
+    fn empty_cached_artifact_is_rejected() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["config.json", "tokenizer.json", "model.safetensors"] {
+            std::fs::write(dir.path().join(name), [])?;
+        }
+        let config = RuntimeConfig {
+            model_dir: Some(dir.path().into()),
+            offline: true,
+            ..RuntimeConfig::default()
+        };
+        let error = EmbeddingRuntime::load(config)
+            .err()
+            .context("empty model accepted")?;
+        assert!(error.to_string().contains("model artifact is empty"));
+        Ok(())
+    }
+    #[test]
+    fn offline_snapshot_resolution_needs_exact_commit_not_ref() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = Cache::new(dir.path().into());
+        let repo = Repo::with_revision(
+            E5_MODEL_ID.into(),
+            RepoType::Model,
+            E5_MODEL_REVISION.into(),
+        );
+        let snapshot = cache.repo(repo.clone()).pointer_path(E5_MODEL_REVISION);
+        std::fs::create_dir_all(&snapshot)?;
+        std::fs::write(snapshot.join("config.json"), b"pinned")?;
+        assert_eq!(
+            cached_pinned_file(&cache, &repo, E5_MODEL_REVISION, "config.json"),
+            Some(snapshot.join("config.json"))
+        );
+        assert!(
+            cached_pinned_file(&cache, &repo, E5_MODEL_REVISION, "model.safetensors").is_none()
+        );
+        assert!(cached_pinned_file(&cache, &repo, MODEL_REVISION, "config.json").is_none());
         Ok(())
     }
     #[test]
