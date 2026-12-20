@@ -1,0 +1,8 @@
+The quick brown fox jumps over the lazy dog.
+CPU inference should be measured with repeatable inputs.
+Sentence embeddings represent text as numerical vectors.
+Dynamic padding keeps each batch close to its longest sequence.
+This benchmark establishes an initial performance baseline.
+Rust programs can reuse model weights across many requests.
+Attention masks exclude padding from sentence pooling.
+Normalization scales each embedding to unit length.

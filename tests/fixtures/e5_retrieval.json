@@ -1,0 +1,15 @@
+{
+  "passages": [
+    "Paris is the capital city of France.",
+    "Photosynthesis lets plants use sunlight to produce energy.",
+    "Water evaporates, forms clouds, and returns as rain."
+  ],
+  "queries": [
+    {"text": "What is the capital of France?", "expected": 0},
+    {"text": "Wie gewinnen Pflanzen Energie aus Sonnenlicht?", "expected": 1},
+    {"text": "¿Cómo se forman las nubes y la lluvia?", "expected": 2},
+    {"text": "Ποια είναι η πρωτεύουσα της Γαλλίας;", "expected": 0},
+    {"text": "植物は太陽光からどのようにエネルギーを得ますか？", "expected": 1},
+    {"text": "איך נוצרים עננים וגשם?", "expected": 2}
+  ]
+}
