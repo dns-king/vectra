@@ -191,6 +191,8 @@ struct StageRecord {
     planning: f64,
     tensor_construction: f64,
     transformer: f64,
+    pooling: f64,
+    normalization: f64,
     pooling_normalization: f64,
     output_restoration: f64,
     end_to_end: f64,
@@ -202,6 +204,8 @@ impl From<&vectra::PipelineProfile> for StageRecord {
             planning: p.planning_ms,
             tensor_construction: p.tensor_construction_ms,
             transformer: p.transformer_ms,
+            pooling: p.pooling_ms,
+            normalization: p.normalization_ms,
             pooling_normalization: p.pooling_normalization_ms,
             output_restoration: p.output_restoration_ms,
             end_to_end: p.end_to_end_ms,
@@ -425,6 +429,8 @@ fn main() -> Result<()> {
                     stage_totals.tensor_construction += stages.tensor_construction;
                     stage_totals.transformer += stages.transformer;
                     stage_totals.pooling_normalization += stages.pooling_normalization;
+                    stage_totals.pooling += stages.pooling;
+                    stage_totals.normalization += stages.normalization;
                     stage_totals.output_restoration += stages.output_restoration;
                     stage_totals.end_to_end += stages.end_to_end;
                     if representative.is_none() {

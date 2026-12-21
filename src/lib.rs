@@ -8,6 +8,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tokenizers::{Encoding, Tokenizer, TruncationParams};
+pub mod cpu;
 pub mod fingerprint;
 use fingerprint::{ArtifactFingerprints, fingerprint_named_files};
 
@@ -126,6 +127,8 @@ pub struct PipelineProfile {
     pub planning_ms: f64,
     pub tensor_construction_ms: f64,
     pub transformer_ms: f64,
+    pub pooling_ms: f64,
+    pub normalization_ms: f64,
     pub pooling_normalization_ms: f64,
     pub output_restoration_ms: f64,
     pub end_to_end_ms: f64,
@@ -708,6 +711,8 @@ impl EmbeddingRuntime {
         if rows.len() != batch.len() {
             bail!("embedding batch dimension mismatch");
         }
+        profile.pooling_ms += pooling_start.elapsed().as_secs_f64() * 1000.0;
+        let normalization_start = Instant::now();
         let embeddings = rows
             .iter_mut()
             .map(|row| {
@@ -718,6 +723,7 @@ impl EmbeddingRuntime {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        profile.normalization_ms += normalization_start.elapsed().as_secs_f64() * 1000.0;
         profile.pooling_normalization_ms += pooling_start.elapsed().as_secs_f64() * 1000.0;
         Ok(embeddings)
     }

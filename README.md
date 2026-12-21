@@ -35,6 +35,8 @@ fn main() -> anyhow::Result<()> {
 
 For E5, load `ModelKind::MultilingualE5Small` with `EmbeddingRuntime::load_model`, then call `embed_with_role` or `embed_batch_with_role`. For length-aware processing, call `embed_texts_with_strategy` with `BatchingConfig { strategy: BatchingStrategy::LengthBucketed, batch_size: 4, bucket_window_size: 64 }`. `embed_texts_profiled` also returns stage timings and padding counts.
 
+`vectra::cpu::detect()` reports host instruction-set availability. It does not change Candle's backend. Benchmark JSONL now reports pooling and normalization timings separately while preserving the prior combined timing field. `cargo run --release --example kernel_probe` runs an isolated synthetic kernel experiment; its kernels are not used for embedding inference.
+
 ## Validation and results
 
 Run `cargo fmt -- --check`, `cargo check`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo build --release`. Ordinary tests do not download model files. Model-dependent tests are explicitly ignored until the model directory environment variables are set. The optional `tools/reference_e5.py` compares E5 output with a CPU reference and is not a production dependency.
