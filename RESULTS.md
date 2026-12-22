@@ -146,3 +146,40 @@ A corrected elevated capture then completed all three traces with **zero lost ev
 The fused run's pooling stage was 85.8% shorter, while its measured throughput was 2.4% lower and transformer time was 2.7% higher. This single sequential pair does not establish either an end-to-end improvement or a regression caused by pooling. Sampling intervals differ between PMU sources; dividing their sample counts is **not** a cache-miss rate. There is no per-kernel cache attribution from these traces.
 
 The separate fused last-branch-record capture also had zero lost events and 916 `BranchInstructions` PMU samples attributed to VECTRA during measurement. A text dump contained about 35,083 branch records in that interval, but nearly all were attributed to kernel modules and none to the VECTRA module; the dump also reported an invalid event. It therefore does not establish the executed instruction or branch path of the fused pooling function. The capture is a sampled branch history, not a complete instruction trace. Further instruction-level analysis remains outstanding.
+
+## CPU placement and quantization screening
+
+The i5-12450H reported 12 logical CPUs: four two-thread higher-efficiency-class core pairs and four single-thread lower-class cores. On the unchanged pinned E5 medium fixture (SHA-256 `8b39a88cd5876bd76faa469b2444b5097a2898c78329f9002cdf6c824b4bf080`) with the same local artifact fingerprint `bff56fde738162918daebbd4c1f40c15c806db4b007026e0032b23c3e0746133`, a three-block release-mode placement pilot used passage role, F32, batch 4, three warm-up batches, and nine measured batches / 36 documents / 3,939 tokens per run. Four Rayon threads were requested; process affinity masks were verified. The per-block throughput values were:
+
+| Block | Unrestricted | P cores | E cores | One thread per P core |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 6.411 | 11.844 | 7.263 | 10.958 |
+| 2 | 7.303 | 12.489 | 6.996 | 10.088 |
+| 3 | 7.420 | 12.312 | 6.595 | 10.132 |
+
+Units are documents/s. Median P-core throughput was 12.312 versus 7.303 unrestricted. The study did not trace individual worker placement or synchronize clock, temperature and power; it does not establish that affinity caused the earlier timing anomaly. The process sampled peak working set was about 1,155 MiB including model loading.
+
+An isolated Candle 0.11.1 Q8_0 projection probe confirmed execution through `QMatMul::QTensor`. Median-of-three-process median latencies (ms) were:
+
+| Matrix M×K×N | F32 | True Q8_0 | Reconstructed F32 |
+| --- | ---: | ---: | ---: |
+| 64×384×384 | .210 | .889 | .174 |
+| 64×384×1536 | .462 | 1.880 | .480 |
+| 64×1536×384 | .453 | .287 | .394 |
+
+The first two batched shapes were roughly four times slower with true Q8_0; the contraction shape was faster. Single-row screens were mixed. This is an operator probe, not an end-to-end inference benchmark. Candle's public BERT API does not expose its internal projection layers for targeted replacement, so no quantized inference path was added.
+
+A separate Q8_0 weight-reconstruction diagnostic ran the unchanged F32 BERT after selected weights were quantized and restored to F32. On 16 MiniLM texts, reconstructing all 36 projection matrices yielded maximum embedding coordinate error .004679, minimum corresponding-vector cosine .999749 and maximum pairwise-cosine error .005106. On 24 E5 texts across six languages, reconstructing all 72 projection matrices yielded .001893, .999936 and .001314 respectively. Top-1 and top-5 neighbor overlap were 100% on these small fixtures. The six-query E5 retrieval diagnostic had Recall@1 and MRR of 1.0 for both F32 and reconstructed weights. These data characterize sensitivity only; they do not validate true quantized end-to-end inference, speed, resident-memory savings or general semantic equivalence.
+
+### E5 placement repeat with hardware telemetry
+
+A four-block, order-balanced repeat used the same E5 medium fixture, model artifact fingerprint, passage role, F32 precision, batch size 4, three warm-up batches, and nine measured batches per process (36 documents / 3,939 tokens). Process affinity was verified for unrestricted, P-core, E-core and one-thread-per-P-core configurations. LibreHardwareMonitor sampled package temperature, package power, core clocks and host CPU load at about one-second intervals. A Windows scheduler trace recorded **zero lost events or buffers** and was aligned with the benchmark intervals.
+
+| Block | Unrestricted | P cores | E cores | One thread per P core |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 5.675 | 10.104 | 5.861 | 9.495 |
+| 2 | 5.790 | 10.634 | 6.246 | 8.815 |
+| 3 | 5.767 | 9.034 | 6.210 | 7.325 |
+| 4 | 6.375 | 10.681 | 6.139 | 8.943 |
+
+Units are documents/s. Medians were 5.779, 10.369, 6.174 and 8.879 respectively. In all four unrestricted runs, scheduler context switches attributed the measured VECTRA CPU time to logical CPUs 8–11, the E-core group identified by Windows CPU Sets. P-only runs used logical CPUs 0–7. P-only/unrestricted throughput ratios ranged from 1.57 to 1.84. Median per-run mean package temperature was about 63.4 °C unrestricted versus 66.3 °C P-only; package power was about 10.0 versus 14.9 W. These observations support CPU placement as a contributor to the timing difference. They do not establish why Windows chose E cores, isolate affinity from other hardware-state changes, or show a thermal or power-throttling event. Sensor coverage was only 3–7 samples per measured interval, and monitor overhead was not measured in this repeat. No default scheduling policy was changed.

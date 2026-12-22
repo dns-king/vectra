@@ -10,6 +10,7 @@ use std::time::Instant;
 use tokenizers::{Encoding, Tokenizer, TruncationParams};
 pub mod cpu;
 pub mod fingerprint;
+pub mod quantization;
 use fingerprint::{ArtifactFingerprints, fingerprint_named_files};
 
 pub const MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";

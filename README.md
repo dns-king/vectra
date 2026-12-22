@@ -42,3 +42,7 @@ For E5, load `ModelKind::MultilingualE5Small` with `EmbeddingRuntime::load_model
 Run `cargo fmt -- --check`, `cargo check`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo build --release`. Ordinary tests do not download model files. Model-dependent tests are explicitly ignored until the model directory environment variables are set. The optional `tools/reference_e5.py` compares E5 output with a CPU reference and is not a production dependency.
 
 Measured results and their limits are in [RESULTS.md](RESULTS.md). Throughput varies by workload and host state; the reported numbers are observations from one local CPU system, not general performance guarantees.
+
+## Quantization research tools
+
+`vectra::quantization` provides a deterministic symmetric INT8 numerical reference and reconstruction error metrics. `cargo run --release --example quant_matmul_probe` screens Candle Q8_0 matmul against F32 on synthetic projection shapes. `cargo run --release --example quant_sensitivity -- MODEL_DIR e5 both` runs the model weight-reconstruction sensitivity harness with local E5 artifacts; use `minilm` for MiniLM. These research tools do not change VECTRA's F32 inference runtime or add a quantized model option. The latest screening data and limitations are summarized in [RESULTS.md](RESULTS.md).
