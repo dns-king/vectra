@@ -115,6 +115,34 @@ A release-mode profile separated pooling from L2 normalization without changing 
 
 The locked CPU stack is Candle 0.11.1 with `gemm` 0.19.0 and Rayon enabled. The host reports AVX2 and FMA support; this alone does not prove which instructions were executed. An isolated, counterbalanced synthetic probe compared the current F64-accumulating normalization with an AVX2 implementation that retains F64 accumulation. Across two probe processes, median time for 384 values was 625–922 ns for the current path and 297–393 ns for the AVX2 path. The tested vectors had zero maximum absolute output difference. A direct binary-mask pooling loop over a contiguous synthetic CPU tensor took 15–17 µs for batch 4 × 128 × 384, versus 0.89–0.96 ms for the current Candle pooling and output conversion. These are **operation-level** results; they do not include model execution or establish a production speedup. The probe also found AVX2 normalization slower for seven values.
 
-Even eliminating pooling and normalization entirely would have saved at most about 0.7% of the measured workload time in these screening runs. No experimental kernel was connected to production inference, and no end-to-end optimized-versus-reference speedup is claimed. CPU operating-regime variation observed above is larger than this theoretical benefit. The isolated probe remains available for follow-up numerical and layout tests.
+Even eliminating pooling and normalization entirely would have saved at most about 0.7% of the measured workload time in these screening runs. At the time of screening, no experimental kernel was connected to inference. The later opt-in end-to-end comparison is reported below. CPU operating-regime variation observed above is larger than this theoretical benefit.
 
 In separate long-fixture process runs, sampled peak working set was 183 MiB for MiniLM and 988 MiB for E5; sampled peak private memory was 186 and 899 MiB. These figures include model loading and are not per-kernel allocation measurements.
+
+## Opt-in pooling kernel end-to-end comparison
+
+The experimental fused CPU mean-pooling path now runs behind a hidden opt-in CLI switch; Candle masked mean remains the default. The path reads actual BERT hidden states and binary attention masks, then uses the same L2 normalization as the default path. On eight E5 medium inputs, the two release-mode CLI paths produced exactly matching 384-dimensional embeddings: maximum absolute difference 0 across 3,072 values. A separate release-mode model test on 16 medium inputs also passed with maximum absolute difference 0. This validates the tested inputs and layouts, not all possible model inputs.
+
+The paired study used pinned multilingual E5 artifacts (`bff56fde738162918daebbd4c1f40c15c806db4b007026e0032b23c3e0746133`), the unchanged `e5_medium.txt` fixture (SHA-256 `8b39a88cd5876bd76faa469b2444b5097a2898c78329f9002cdf6c824b4bf080`), passage role, F32, sequential batching, batch size 4, five warm-up batches, and one measured trial per process. Each process measured 21 batches, 84 documents, and 9,191 actual input tokens (100–119 per input). Model loading was timed separately. Four blocks alternated execution order: Candle/fused, fused/Candle, Candle/fused, fused/Candle. These runs had no synchronized CPU telemetry.
+
+| Block | Order | Candle docs/s | Fused docs/s | Candle transformer ms | Fused transformer ms | Candle pooling ms | Fused pooling ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Candle, fused | 1.620 | 11.800 | 51,574.7 | 7,110.4 | 236.10 | 2.66 |
+| 2 | Fused, Candle | 2.036 | 1.805 | 41,093.8 | 46,507.1 | 151.00 | 4.54 |
+| 3 | Candle, fused | 1.692 | 7.248 | 49,433.7 | 11,576.5 | 200.11 | 4.09 |
+| 4 | Fused, Candle | 6.900 | 6.975 | 12,125.9 | 12,031.5 | 39.42 | 3.78 |
+
+The fused path reduced recorded pooling time in every run. Paired end-to-end throughput ratios were 7.28, 0.89, 4.28, and 1.01. The transformer stage itself changed by several-fold across processes, so these data do **not** establish an end-to-end speedup or justify making the fused kernel the default. The medium fixture also covers only the lower end of the medium length group. The next comparison needs synchronized scheduler/core-placement and hardware-counter observations under a consistent CPU regime.
+
+Windows Performance Toolkit 10.0.26100 listed `InstructionRetired`, `CacheMisses`, and `LLCMisses` PMU sources and last-branch-record support. Non-elevated attempts stopped at `xperf: error: Failed to configure counters`. The first elevated run captured a Candle PMU trace but lost 113 events; its report step failed before the fused and last-branch captures began. In that incomplete trace, a read of the measured interval found 2,913,305 retired-instruction *sample events* and 7,125 cache-miss *sample events* attributed to `vectra.exe`. These are not exact hardware counts or a valid cache-miss rate, and this first capture is excluded from the comparison below.
+
+A corrected elevated capture then completed all three traces with **zero lost events or buffers**. The PMU runs used a 10,000,000 retired-instruction sampling interval, the same pinned E5 artifacts and dataset, passage role, batch size 4, five warm-up batches, and 84 measured documents / 9,191 tokens per run. Counts below are PMU *sample events attributed to `vectra.exe` within each measured interval*, not exact hardware-event totals. The generic `CacheMisses` source is not identified as a specific cache level here.
+
+| Trace | Throughput (docs/s) | Transformer (ms) | Pooling (ms) | Retired-instruction samples | Cache-miss samples | Lost events |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Candle PMU | 6.419 | 13,039.8 | 37.98 | 11,870 | 5,003 | 0 |
+| Fused PMU | 6.268 | 13,386.4 | 5.41 | 11,818 | 4,839 | 0 |
+
+The fused run's pooling stage was 85.8% shorter, while its measured throughput was 2.4% lower and transformer time was 2.7% higher. This single sequential pair does not establish either an end-to-end improvement or a regression caused by pooling. Sampling intervals differ between PMU sources; dividing their sample counts is **not** a cache-miss rate. There is no per-kernel cache attribution from these traces.
+
+The separate fused last-branch-record capture also had zero lost events and 916 `BranchInstructions` PMU samples attributed to VECTRA during measurement. A text dump contained about 35,083 branch records in that interval, but nearly all were attributed to kernel modules and none to the VECTRA module; the dump also reported an invalid event. It therefore does not establish the executed instruction or branch path of the fused pooling function. The capture is a sampled branch history, not a complete instruction trace. Further instruction-level analysis remains outstanding.

@@ -71,6 +71,8 @@ enum Command {
         command: ModelsCommand,
     },
     Embed {
+        #[arg(long, hide = true)]
+        experimental_fused_pooling: bool,
         #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
         model: CliModel,
         #[arg(long, value_enum, default_value_t = CliRole::Query)]
@@ -89,6 +91,8 @@ enum Command {
         bucket_window_size: usize,
     },
     Bench {
+        #[arg(long, hide = true)]
+        experimental_fused_pooling: bool,
         #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
         model: CliModel,
         #[arg(long, value_enum, default_value_t = CliRole::Query)]
@@ -122,6 +126,7 @@ struct Record<'a> {
 }
 #[derive(Serialize)]
 struct BenchRecord {
+    pooling_kernel: &'static str,
     model: vectra::ModelMetadata,
     embedding_role: &'static str,
     batch_size: usize,
@@ -270,6 +275,7 @@ fn main() -> Result<()> {
             println!();
         }
         Command::Embed {
+            experimental_fused_pooling,
             model,
             role,
             text,
@@ -290,7 +296,8 @@ fn main() -> Result<()> {
                 "provide --text or --input-file"
             );
             let kind = ModelKind::from(model);
-            let runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            let mut runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            runtime.set_experimental_fused_pooling(experimental_fused_pooling);
             let mut writer = output(out)?;
             let write_chunk = |chunk: &[String], writer: &mut Box<dyn Write>| -> Result<()> {
                 let embeddings = runtime.embed_texts_with_strategy(chunk, role.into(), batching)?;
@@ -332,6 +339,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Bench {
+            experimental_fused_pooling,
             model,
             role,
             input_file,
@@ -359,7 +367,8 @@ fn main() -> Result<()> {
             let texts = lines(&input_file)?;
             let start = Instant::now();
             let kind = ModelKind::from(model);
-            let runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            let mut runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            runtime.set_experimental_fused_pooling(experimental_fused_pooling);
             let load_ms = start.elapsed().as_secs_f64() * 1000.0;
             let maximum_batch = *batch_sizes.iter().max().context("no batch sizes")?;
             let repetitions = (maximum_batch * iterations).div_ceil(texts.len()).max(1);
@@ -476,6 +485,11 @@ fn main() -> Result<()> {
                 let mut sorted = all_latencies.clone();
                 sorted.sort_by(f64::total_cmp);
                 let record = BenchRecord {
+                    pooling_kernel: if experimental_fused_pooling {
+                        "experimental_fused_cpu"
+                    } else {
+                        "candle_masked_mean"
+                    },
                     model: runtime.metadata().clone(),
                     embedding_role: match role {
                         CliRole::Query => "query",

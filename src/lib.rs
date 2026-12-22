@@ -209,6 +209,7 @@ pub struct EmbeddingRuntime {
     tokenizer: Tokenizer,
     pad_id: u32,
     metadata: ModelMetadata,
+    experimental_fused_pooling: bool,
 }
 
 fn model_files(config: &RuntimeConfig, model: ModelKind) -> Result<Vec<(&'static str, PathBuf)>> {
@@ -299,6 +300,40 @@ pub fn masked_mean(hidden: &Tensor, mask: &Tensor) -> Result<Tensor> {
         "empty attention mask"
     );
     Ok(hidden.broadcast_mul(&mask)?.sum(1)?.broadcast_div(&count)?)
+}
+
+fn fused_binary_mean(
+    hidden: &[f32],
+    mask: &[u32],
+    batch: usize,
+    tokens: usize,
+    dim: usize,
+) -> Result<Vec<f32>> {
+    ensure!(
+        hidden.len() == batch * tokens * dim && mask.len() == batch * tokens,
+        "fused pooling shape mismatch"
+    );
+    let mut output = vec![0.0f32; batch * dim];
+    for b in 0..batch {
+        let mut count = 0u32;
+        for t in 0..tokens {
+            match mask[b * tokens + t] {
+                0 => continue,
+                1 => count += 1,
+                _ => bail!("non-binary attention mask"),
+            }
+            let input = &hidden[(b * tokens + t) * dim..(b * tokens + t + 1) * dim];
+            let pooled = &mut output[b * dim..(b + 1) * dim];
+            for (dst, src) in pooled.iter_mut().zip(input) {
+                *dst += src;
+            }
+        }
+        ensure!(count > 0, "empty attention mask");
+        for value in &mut output[b * dim..(b + 1) * dim] {
+            *value /= count as f32;
+        }
+    }
+    Ok(output)
 }
 
 pub fn normalize_l2(values: &mut [f32]) -> Result<()> {
@@ -455,6 +490,7 @@ impl EmbeddingRuntime {
             kind,
             tokenizer,
             pad_id,
+            experimental_fused_pooling: false,
             metadata: ModelMetadata {
                 model_name: kind.name(),
                 model_id: if local { None } else { Some(kind.id().into()) },
@@ -490,6 +526,12 @@ impl EmbeddingRuntime {
 
     pub fn metadata(&self) -> &ModelMetadata {
         &self.metadata
+    }
+
+    /// Selects the experimental CPU pooling path for controlled comparisons.
+    /// The default remains Candle's masked mean implementation.
+    pub fn set_experimental_fused_pooling(&mut self, enabled: bool) {
+        self.experimental_fused_pooling = enabled;
     }
     pub fn dimension(&self) -> usize {
         self.metadata.dimension
@@ -706,8 +748,18 @@ impl EmbeddingRuntime {
         profile.transformer_ms += forward_start.elapsed().as_secs_f64() * 1000.0;
 
         let pooling_start = Instant::now();
-        let pooled = masked_mean(&hidden, &mask)?;
-        let mut rows = pooled.to_vec2::<f32>()?;
+        let mut rows = if self.experimental_fused_pooling {
+            let values = hidden.flatten_all()?.to_vec1::<f32>()?;
+            let attention = mask.flatten_all()?.to_vec1::<u32>()?;
+            fused_binary_mean(&values, &attention, batch.len(), sequence, DIMENSION)?
+                .as_chunks::<DIMENSION>()
+                .0
+                .iter()
+                .map(|row| row.to_vec())
+                .collect()
+        } else {
+            masked_mean(&hidden, &mask)?.to_vec2::<f32>()?
+        };
         if rows.len() != batch.len() {
             bail!("embedding batch dimension mismatch");
         }
@@ -799,6 +851,12 @@ mod tests {
         let h = Tensor::from_vec(vec![2f32, 4., 6., 8., 100., 100.], (1, 3, 2), &Device::Cpu)?;
         let m = Tensor::from_vec(vec![1u32, 1, 0], (1, 3), &Device::Cpu)?;
         assert_eq!(masked_mean(&h, &m)?.to_vec2::<f32>()?, vec![vec![4., 6.]]);
+        assert_eq!(
+            fused_binary_mean(&[2., 4., 6., 8., 100., 100.], &[1, 1, 0], 1, 3, 2)?,
+            vec![4., 6.]
+        );
+        assert!(fused_binary_mean(&[1.], &[2], 1, 1, 1).is_err());
+        assert!(fused_binary_mean(&[1.], &[0], 1, 1, 1).is_err());
         Ok(())
     }
     #[test]
