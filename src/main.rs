@@ -8,8 +8,8 @@ use std::{
     time::Instant,
 };
 use vectra::{
-    BatchingConfig, BatchingStrategy, EmbeddingRole, EmbeddingRuntime, ModelKind, RuntimeConfig,
-    fingerprint::sha256_file,
+    BackendKind, BatchingConfig, BatchingStrategy, EmbeddingRole, EmbeddingRuntime, ModelKind,
+    RuntimeConfig, fingerprint::sha256_file,
 };
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -22,6 +22,22 @@ impl From<CliBatchingStrategy> for BatchingStrategy {
         match value {
             CliBatchingStrategy::Sequential => Self::Sequential,
             CliBatchingStrategy::LengthBucketed => Self::LengthBucketed,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliBackend {
+    Candle,
+    ControlledF32,
+    ControlledQ8Contraction,
+}
+impl From<CliBackend> for BackendKind {
+    fn from(value: CliBackend) -> Self {
+        match value {
+            CliBackend::Candle => Self::Candle,
+            CliBackend::ControlledF32 => Self::ControlledF32,
+            CliBackend::ControlledQ8Contraction => Self::ControlledQ8Contraction,
         }
     }
 }
@@ -71,6 +87,8 @@ enum Command {
         command: ModelsCommand,
     },
     Embed {
+        #[arg(long, value_enum, default_value_t = CliBackend::Candle, hide = true)]
+        experimental_backend: CliBackend,
         #[arg(long, hide = true)]
         experimental_fused_pooling: bool,
         #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
@@ -91,6 +109,8 @@ enum Command {
         bucket_window_size: usize,
     },
     Bench {
+        #[arg(long, value_enum, default_value_t = CliBackend::Candle, hide = true)]
+        experimental_backend: CliBackend,
         #[arg(long, hide = true)]
         experimental_fused_pooling: bool,
         #[arg(long, value_enum, default_value_t = CliModel::Minilm)]
@@ -275,6 +295,7 @@ fn main() -> Result<()> {
             println!();
         }
         Command::Embed {
+            experimental_backend,
             experimental_fused_pooling,
             model,
             role,
@@ -296,7 +317,11 @@ fn main() -> Result<()> {
                 "provide --text or --input-file"
             );
             let kind = ModelKind::from(model);
-            let mut runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            let mut runtime = EmbeddingRuntime::load_with_backend(
+                config_for(kind),
+                kind,
+                experimental_backend.into(),
+            )?;
             runtime.set_experimental_fused_pooling(experimental_fused_pooling);
             let mut writer = output(out)?;
             let write_chunk = |chunk: &[String], writer: &mut Box<dyn Write>| -> Result<()> {
@@ -339,6 +364,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Bench {
+            experimental_backend,
             experimental_fused_pooling,
             model,
             role,
@@ -367,7 +393,11 @@ fn main() -> Result<()> {
             let texts = lines(&input_file)?;
             let start = Instant::now();
             let kind = ModelKind::from(model);
-            let mut runtime = EmbeddingRuntime::load_model(config_for(kind), kind)?;
+            let mut runtime = EmbeddingRuntime::load_with_backend(
+                config_for(kind),
+                kind,
+                experimental_backend.into(),
+            )?;
             runtime.set_experimental_fused_pooling(experimental_fused_pooling);
             let load_ms = start.elapsed().as_secs_f64() * 1000.0;
             let maximum_batch = *batch_sizes.iter().max().context("no batch sizes")?;

@@ -1,0 +1,31 @@
+{
+  "provenance": "Hand-written multilingual diagnostic pairs with nearby-topic distractors; not a quality benchmark.",
+  "passages": [
+    {"language": "en", "text": "A rechargeable battery stores electrical energy for later use."},
+    {"language": "en", "text": "A solar panel converts sunlight into electrical energy."},
+    {"language": "de", "text": "Der Zug hält am Bahnhof und Fahrgäste steigen aus."},
+    {"language": "de", "text": "Das Flugzeug landet am Flughafen und Passagiere steigen aus."},
+    {"language": "es", "text": "El médico examina al paciente en el hospital."},
+    {"language": "es", "text": "La enfermera prepara los medicamentos para los pacientes."},
+    {"language": "el", "text": "Ένα βιβλίο βρίσκεται στο ράφι της βιβλιοθήκης."},
+    {"language": "el", "text": "Ένα περιοδικό βρίσκεται στο τραπέζι της βιβλιοθήκης."},
+    {"language": "ja", "text": "猫が窓辺で静かに眠っています。"},
+    {"language": "ja", "text": "犬が庭で元気に遊んでいます。"},
+    {"language": "he", "text": "הגשם הרטיב את הרחובות בעיר."},
+    {"language": "he", "text": "השלג כיסה את גגות הבתים בעיר."}
+  ],
+  "queries": [
+    {"language": "de", "text": "Welche Batterie speichert elektrische Energie für später?", "expected": 0},
+    {"language": "es", "text": "¿Qué panel transforma la luz solar en electricidad?", "expected": 1},
+    {"language": "en", "text": "Where do train passengers get off at the station?", "expected": 2},
+    {"language": "en", "text": "An airplane arrives at an airport and passengers exit.", "expected": 3},
+    {"language": "el", "text": "Ο γιατρός εξετάζει έναν ασθενή στο νοσοκομείο.", "expected": 4},
+    {"language": "el", "text": "Η νοσοκόμα ετοιμάζει φάρμακα για ασθενείς.", "expected": 5},
+    {"language": "ja", "text": "図書館の棚にある本。", "expected": 6},
+    {"language": "ja", "text": "図書館の机にある雑誌。", "expected": 7},
+    {"language": "he", "text": "החתול ישן ליד החלון.", "expected": 8},
+    {"language": "he", "text": "הכלב משחק בגינה.", "expected": 9},
+    {"language": "es", "text": "La lluvia mojó las calles de la ciudad.", "expected": 10},
+    {"language": "es", "text": "La nieve cubrió los tejados de la ciudad.", "expected": 11}
+  ]
+}

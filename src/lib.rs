@@ -1,16 +1,19 @@
 use anyhow::{Context, Result, bail, ensure};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
-use candle_transformers::models::bert::{BertModel, Config};
+use candle_transformers::models::bert::Config;
 use hf_hub::api::sync::ApiBuilder;
 use hf_hub::{Cache, Repo, RepoType};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tokenizers::{Encoding, Tokenizer, TruncationParams};
+pub mod backend;
 pub mod cpu;
 pub mod fingerprint;
 pub mod quantization;
+pub use backend::BackendKind;
+use backend::BackendModel;
 use fingerprint::{ArtifactFingerprints, fingerprint_named_files};
 
 pub const MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
@@ -202,10 +205,16 @@ pub struct ModelMetadata {
     pub dimension: usize,
     pub max_tokens: usize,
     pub device: &'static str,
+    pub backend: &'static str,
+    pub precision_policy: &'static str,
+    pub quantized_projection_count: usize,
+    pub q8_weight_bytes: usize,
+    pub weight_conversion_ms: f64,
 }
 
 pub struct EmbeddingRuntime {
-    model: BertModel,
+    model: BackendModel,
+    backend: BackendKind,
     kind: ModelKind,
     tokenizer: Tokenizer,
     pad_id: u32,
@@ -364,6 +373,15 @@ impl EmbeddingRuntime {
     }
 
     pub fn load_model(config: RuntimeConfig, kind: ModelKind) -> Result<Self> {
+        Self::load_with_backend(config, kind, BackendKind::Candle)
+    }
+
+    /// Loads an opt-in transformer backend. The existing Candle F32 path remains the default.
+    pub fn load_with_backend(
+        config: RuntimeConfig,
+        kind: ModelKind,
+        backend: BackendKind,
+    ) -> Result<Self> {
         let files = model_files(&config, kind)?;
         let config_path = &files[0].1;
         let tokenizer_path = &files[1].1;
@@ -481,13 +499,15 @@ impl EmbeddingRuntime {
                 &device,
             )?
         };
-        let model = BertModel::load(vb, &model_config)?;
+        let model = BackendModel::load(vb, &model_config, backend)?;
+        let load_metrics = model.load_metrics();
         ensure!(
             fingerprint_named_files(&files)? == artifacts,
             "model artifacts changed during loading"
         );
         Ok(Self {
             model,
+            backend,
             kind,
             tokenizer,
             pad_id,
@@ -521,8 +541,21 @@ impl EmbeddingRuntime {
                 dimension: DIMENSION,
                 max_tokens: kind.max_tokens(),
                 device: "cpu",
+                backend: backend.name(),
+                precision_policy: if backend == BackendKind::ControlledQ8Contraction {
+                    "q8_0-ffn-contraction-f32-other"
+                } else {
+                    "f32"
+                },
+                quantized_projection_count: load_metrics.quantized_projection_count,
+                q8_weight_bytes: load_metrics.q8_weight_bytes,
+                weight_conversion_ms: load_metrics.weight_conversion_ms,
             },
         })
+    }
+
+    pub fn backend(&self) -> BackendKind {
+        self.backend
     }
 
     pub fn metadata(&self) -> &ModelMetadata {
@@ -741,7 +774,7 @@ impl EmbeddingRuntime {
         profile.tensor_construction_ms += tensor_start.elapsed().as_secs_f64() * 1000.0;
 
         let forward_start = Instant::now();
-        let hidden = self.model.forward(&ids, &types, Some(&mask))?;
+        let hidden = self.model.forward(&ids, &types, &mask)?;
         ensure!(
             hidden.dims3()? == (batch.len(), sequence, DIMENSION),
             "unexpected BERT output shape"
