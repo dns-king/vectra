@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 277" width="720" height="277" role="img">
+  <title>MiniLM   /   Throughput and tail latency</title>
+  <rect width="720" height="277" fill="#f5f8fc" rx="12" />
+  <text x="20" y="32" fill="#132d46" font-family="Arial, sans-serif" font-size="23" font-weight="bold" text-anchor="start">MiniLM   /   Throughput and tail latency</text>
+  <text x="20" y="58" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="start">Candle F32   ·   11–14 tokens   ·   Three trials of 160 documents</text>
+  <text x="20" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Batch 1</text>
+  <text x="20" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Batch 2</text>
+  <text x="20" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Batch 4</text>
+  <text x="20" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Batch 8</text>
+  <text x="176" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Documents/s   /   0–110</text>
+  <rect x="176" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="110" width="100.32" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">60.63</text>
+  <rect x="176" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="149" width="140.11" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">84.68</text>
+  <rect x="176" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="188" width="133.01" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">80.39</text>
+  <rect x="176" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="227" width="176.13" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">106.45</text>
+  <text x="448" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">P95 batch ms   /   0–80</text>
+  <rect x="448" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="110" width="44.04" height="18" rx="3" fill="#755095" />
+  <text x="699" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">19.36</text>
+  <rect x="448" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="149" width="58.83" height="18" rx="3" fill="#755095" />
+  <text x="699" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">25.86</text>
+  <rect x="448" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="188" width="118.48" height="18" rx="3" fill="#755095" />
+  <text x="699" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">52.08</text>
+  <rect x="448" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="227" width="178.95" height="18" rx="3" fill="#755095" />
+  <text x="699" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">78.66</text>
+</svg>

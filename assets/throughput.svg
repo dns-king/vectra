@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 355" width="720" height="355" role="img">
+  <title>MiniLM   /   Median documents per second</title>
+  <rect width="720" height="355" fill="#f5f8fc" rx="12" />
+  <text x="20" y="32" fill="#132d46" font-family="Arial, sans-serif" font-size="23" font-weight="bold" text-anchor="start">MiniLM   /   Median documents per second</text>
+  <text x="20" y="58" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="start">Core i5-12450H   ·   P cores   ·   Three blocks   ·   Independent scales</text>
+  <text x="20" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B1   Candle F32</text>
+  <text x="20" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B1   Control F32</text>
+  <text x="20" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B1   FFN Q8_0</text>
+  <text x="20" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B4   Candle F32</text>
+  <text x="20" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B4   Control F32</text>
+  <text x="20" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">B4   FFN Q8_0</text>
+  <text x="176" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">11–14 tokens   /   0–250</text>
+  <rect x="176" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="110" width="71.30" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">97.94</text>
+  <rect x="176" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="149" width="79.58" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">109.32</text>
+  <rect x="176" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="188" width="76.96" height="18" rx="3" fill="#a55209" />
+  <text x="427" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">105.71</text>
+  <rect x="176" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="227" width="148.83" height="18" rx="3" fill="#2761b0" />
+  <text x="427" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">204.44</text>
+  <rect x="176" y="266" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="266" width="175.45" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">241.00</text>
+  <rect x="176" y="305" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="305" width="174.95" height="18" rx="3" fill="#a55209" />
+  <text x="427" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">240.31</text>
+  <text x="448" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">170–256 tokens   /   0–10</text>
+  <rect x="448" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="110" width="166.89" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">9.17</text>
+  <rect x="448" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="149" width="162.16" height="18" rx="3" fill="#00766b" />
+  <text x="699" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">8.91</text>
+  <rect x="448" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="188" width="180.73" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">9.93</text>
+  <rect x="448" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="227" width="137.23" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.54</text>
+  <rect x="448" y="266" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="266" width="139.59" height="18" rx="3" fill="#00766b" />
+  <text x="699" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.67</text>
+  <rect x="448" y="305" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="305" width="144.14" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.92</text>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 277" width="720" height="277" role="img">
+  <title>Multilingual E5   /   CPU placement</title>
+  <rect width="720" height="277" fill="#f5f8fc" rx="12" />
+  <text x="20" y="32" fill="#132d46" font-family="Arial, sans-serif" font-size="23" font-weight="bold" text-anchor="start">Multilingual E5   /   CPU placement</text>
+  <text x="20" y="58" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="start">Core i5-12450H   ·   Passage role   ·   Batch 4   ·   Both scales 0–11 docs/s</text>
+  <text x="20" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Block 1</text>
+  <text x="20" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Block 2</text>
+  <text x="20" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Block 3</text>
+  <text x="20" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Block 4</text>
+  <text x="176" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Unrestricted</text>
+  <rect x="176" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="110" width="93.90" height="18" rx="3" fill="#536b82" />
+  <text x="427" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">5.675</text>
+  <rect x="176" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="149" width="95.80" height="18" rx="3" fill="#536b82" />
+  <text x="427" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">5.790</text>
+  <rect x="176" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="188" width="95.42" height="18" rx="3" fill="#536b82" />
+  <text x="427" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">5.767</text>
+  <rect x="176" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="227" width="105.48" height="18" rx="3" fill="#536b82" />
+  <text x="427" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">6.375</text>
+  <text x="448" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">P cores only</text>
+  <rect x="448" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="110" width="167.18" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">10.104</text>
+  <rect x="448" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="149" width="175.94" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">10.634</text>
+  <rect x="448" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="188" width="149.47" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">9.034</text>
+  <rect x="448" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="227" width="176.72" height="18" rx="3" fill="#2761b0" />
+  <text x="699" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">10.681</text>
+</svg>

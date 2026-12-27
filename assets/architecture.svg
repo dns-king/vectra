@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="442" viewBox="0 0 720 442" role="img">
+  <title>VECTRA CPU embedding pipeline</title>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path fill="#536b82" d="M0 0L6 3L0 6Z"/></marker>
+  </defs>
+  <rect width="720" height="442" rx="12" fill="#f5f8fc"/>
+  <g stroke="#536b82" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M360 60V80"/><path d="M360 128V148"/>
+    <path d="M360 196V226"/><path d="M115 211H360" marker-end="none"/>
+    <path d="M360 211H605V226"/><path d="M115 211V226"/>
+    <path d="M115 292V307H605V292" marker-end="none"/><path d="M360 292V322"/>
+    <path d="M360 370V390"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="18" text-anchor="middle" fill="#132d46">
+    <rect x="20" y="12" width="680" height="48" rx="8" fill="#132d46"/>
+    <text x="360" y="43" fill="white">Raw text or documents   ·   E5 query or passage prefix</text>
+    <rect x="20" y="80" width="680" height="48" rx="8" fill="#dfe7f0"/>
+    <text x="360" y="111">Tokenize and truncate   ·   Keep lengths and masks</text>
+    <rect x="20" y="148" width="680" height="48" rx="8" fill="#dfe7f0"/>
+    <text x="360" y="179">Sequential or length-bucketed batches   →   Pad IDs, types and masks</text>
+    <rect x="10" y="226" width="210" height="66" rx="8" fill="#2761b0"/>
+    <rect x="248" y="226" width="224" height="66" rx="8" fill="#00766b"/>
+    <rect x="490" y="226" width="220" height="66" rx="8" fill="#a55209"/>
+    <g fill="white">
+      <text x="115" y="251" font-weight="bold">Candle BERT</text><text x="115" y="278">Default · F32</text>
+      <text x="360" y="251" font-weight="bold">Controlled BERT</text><text x="360" y="278">Experimental · F32</text>
+      <text x="600" y="251" font-weight="bold">Experimental Q8_0</text><text x="600" y="278">FFN contraction only</text>
+    </g>
+    <rect x="20" y="322" width="680" height="48" rx="8" fill="#dfe7f0"/>
+    <text x="360" y="353">Masked mean   →   L2 normalization   →   Restore input order</text>
+    <rect x="20" y="390" width="680" height="42" rx="8" fill="#132d46"/>
+    <text x="360" y="417" fill="white">384 values per text   ·   Rust vectors or CLI JSONL</text>
+  </g>
+</svg>
