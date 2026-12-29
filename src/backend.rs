@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //! Experimental transformer execution backends for the two pinned BERT checkpoints.
 //!
-//! The controlled implementation follows the operation order in Candle 0.11.1's
-//! `models::bert` (Apache-2.0/MIT), with explicit access to its linear projections.
+//! Adapted from Candle 0.11.1's `models::bert` under Apache-2.0.
+//! VECTRA exposes linear projections and adds selective Q8_0 execution and profiling.
 //! It remains opt-in; the original Candle BERT is the default.
 
 use anyhow::{Result, ensure};

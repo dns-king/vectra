@@ -170,3 +170,7 @@ cargo build --release
 Ordinary tests run without downloading weights. Set `VECTRA_MODEL_DIR` and `VECTRA_E5_MODEL_DIR` to local snapshots before running `cargo test --release --test backend_compare -- --ignored --test-threads=1`. The optional [E5 reference script](tools/reference_e5.py) checks against a Python CPU implementation.
 
 The [kernel probe](examples/kernel_probe.rs) and [Q8_0 matmul probe](examples/quant_matmul_probe.rs) measure isolated operations. The [sensitivity harness](examples/quant_sensitivity.rs) takes `MODEL_DIR e5 both` or `MODEL_DIR minilm both` and evaluates reconstructed F32 weights. Only the selective backend runs quantized projections inside the encoder. `vectra::cpu::detect()` reports available CPU features without selecting a backend.
+
+## License
+
+VECTRA is licensed under the [Apache License, Version 2.0](LICENSE). Third-party dependencies and separately downloaded model artifacts retain their own licenses.
