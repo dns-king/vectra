@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 355" width="720" height="355" role="img">
+  <title>MiniLM   /   Share of measured pipeline time</title>
+  <rect width="720" height="355" fill="#f5f8fc" rx="12" />
+  <text x="20" y="32" fill="#132d46" font-family="Arial, sans-serif" font-size="23" font-weight="bold" text-anchor="start">MiniLM   /   Share of measured pipeline time</text>
+  <text x="20" y="58" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="start">Long inputs   ·   Batch 4   ·   Top six F32 stages   ·   Both scales 0–25%</text>
+  <text x="20" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Softmax</text>
+  <text x="20" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Expansion</text>
+  <text x="20" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Contraction</text>
+  <text x="20" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Scale mask</text>
+  <text x="20" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Scores</text>
+  <text x="20" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Activation</text>
+  <text x="176" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Controlled F32</text>
+  <rect x="176" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="110" width="157.32" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">21.61</text>
+  <rect x="176" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="149" width="114.73" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">15.76</text>
+  <rect x="176" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="188" width="73.60" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">10.11</text>
+  <rect x="176" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="227" width="67.85" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">9.32</text>
+  <rect x="176" y="266" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="266" width="53.65" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.37</text>
+  <rect x="176" y="305" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="176" y="305" width="53.51" height="18" rx="3" fill="#00766b" />
+  <text x="427" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.35</text>
+  <text x="448" y="92" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="start">Q8 contraction</text>
+  <rect x="448" y="110" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="110" width="158.12" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="125" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">21.72</text>
+  <rect x="448" y="149" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="149" width="114.00" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="164" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">15.66</text>
+  <rect x="448" y="188" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="188" width="75.35" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="203" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">10.35</text>
+  <rect x="448" y="227" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="227" width="66.61" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="242" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">9.15</text>
+  <rect x="448" y="266" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="266" width="54.60" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="281" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.50</text>
+  <rect x="448" y="305" width="182.00" height="18" rx="3" fill="#dfe7f0" />
+  <rect x="448" y="305" width="53.36" height="18" rx="3" fill="#a55209" />
+  <text x="699" y="320" fill="#132d46" font-family="Arial, sans-serif" font-size="17" font-weight="normal" text-anchor="end">7.33</text>
+</svg>

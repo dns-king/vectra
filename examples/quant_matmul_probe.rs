@@ -86,6 +86,17 @@ fn run_shape(m: usize, k: usize, n: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    if std::env::args().len() > 1 {
+        for arg in std::env::args().skip(1) {
+            let m = arg.parse::<usize>()?;
+            ensure!((1..=4096).contains(&m), "expected 1..4096 rows");
+            for (k, n) in [(1536, 384), (384, 384), (384, 1536)] {
+                run_shape(m, k, n)?;
+            }
+        }
+        return Ok(());
+    }
+
     for &(m, k, n) in &[
         (1, 384, 384),
         (64, 384, 384),

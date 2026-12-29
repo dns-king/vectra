@@ -13,6 +13,33 @@ use candle_core::{
 use candle_nn::{Embedding, LayerNorm, Linear, VarBuilder, embedding, layer_norm, linear};
 use candle_transformers::models::bert::{BertModel, Config, HiddenAct};
 use std::time::Instant;
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Trace {
+    pub batch: usize,
+    pub sequence: usize,
+    pub hidden: usize,
+    pub intermediate: usize,
+    pub embedding_ms: f64,
+    pub layers: Vec<Layer>,
+}
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Layer {
+    pub index: usize,
+    pub inclusive_ms: f64,
+    pub ms: std::collections::BTreeMap<&'static str, f64>,
+}
+struct Clock<'a> {
+    row: Option<&'a mut Layer>,
+    last: Option<Instant>,
+}
+impl Clock<'_> {
+    fn lap(&mut self, key: &'static str) {
+        if let (Some(r), Some(t)) = (&mut self.row, self.last) {
+            r.ms.insert(key, t.elapsed().as_secs_f64() * 1000.);
+            self.last = Some(Instant::now());
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BackendLoadMetrics {
@@ -54,10 +81,16 @@ impl BackendModel {
         }
     }
 
-    pub(crate) fn forward(&self, ids: &Tensor, types: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    pub(crate) fn forward(
+        &self,
+        ids: &Tensor,
+        types: &Tensor,
+        mask: &Tensor,
+        trace: Option<&mut Trace>,
+    ) -> Result<Tensor> {
         Ok(match self {
             Self::Candle(model) => model.forward(ids, types, Some(mask))?,
-            Self::Controlled(model) => model.forward(ids, types, mask)?,
+            Self::Controlled(model) => model.forward(ids, types, mask, trace)?,
         })
     }
 
@@ -171,18 +204,30 @@ impl Attention {
             .contiguous()?)
     }
 
-    fn forward(&self, input: &Tensor, extended_mask: &Tensor) -> Result<Tensor> {
+    fn forward(&self, input: &Tensor, extended_mask: &Tensor, c: &mut Clock) -> Result<Tensor> {
         let q = self.head_view(self.query.forward(input)?)?;
+        c.lap("query_head");
         let k = self.head_view(self.key.forward(input)?)?;
+        c.lap("key_head");
         let v = self.head_view(self.value.forward(input)?)?;
-        let scores = (q.matmul(&k.t()?)? / (self.head_size as f64).sqrt())?;
+        c.lap("value_head");
+        let scores = q.matmul(&k.t()?)?;
+        c.lap("scores");
+        let scores = (scores / (self.head_size as f64).sqrt())?;
         let scores = scores.broadcast_add(extended_mask)?;
+        c.lap("scale_mask");
         let probabilities = candle_nn::ops::softmax(&scores, D::Minus1)?;
-        let context = probabilities.matmul(&v)?.transpose(1, 2)?.contiguous()?;
+        c.lap("softmax");
+        let context = probabilities.matmul(&v)?;
+        c.lap("value_matmul");
+        let context = context.transpose(1, 2)?.contiguous()?;
         let context = context.flatten_from(D::Minus2)?;
-        self.output_norm
-            .forward(&(self.output.forward(&context)? + input)?)
-            .map_err(Into::into)
+        c.lap("merge_heads");
+        let projected = self.output.forward(&context)?;
+        c.lap("attention_output");
+        let result = self.output_norm.forward(&(projected + input)?)?;
+        c.lap("attention_norm");
+        Ok(result)
     }
 }
 
@@ -214,16 +259,21 @@ impl EncoderLayer {
         })
     }
 
-    fn forward(&self, input: &Tensor, mask: &Tensor) -> Result<Tensor> {
-        let attention = self.attention.forward(input, mask)?;
+    fn forward(&self, input: &Tensor, mask: &Tensor, c: &mut Clock) -> Result<Tensor> {
+        let attention = self.attention.forward(input, mask, c)?;
         let expanded = self.expansion.forward(&attention)?;
+        c.lap("expansion");
         let activated = match self.activation {
             HiddenAct::Gelu => expanded.gelu_erf()?,
             HiddenAct::GeluApproximate => expanded.gelu()?,
             HiddenAct::Relu => expanded.relu()?,
         };
+        c.lap("activation");
         let contracted = self.contraction.forward(&activated)?;
-        Ok(self.output_norm.forward(&(contracted + &attention)?)?)
+        c.lap("contraction");
+        let output = self.output_norm.forward(&(contracted + &attention)?)?;
+        c.lap("ffn_norm");
+        Ok(output)
     }
 }
 
@@ -294,7 +344,15 @@ impl ControlledBert {
         })
     }
 
-    fn forward(&self, ids: &Tensor, types: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    fn forward(
+        &self,
+        ids: &Tensor,
+        types: &Tensor,
+        mask: &Tensor,
+        trace: Option<&mut Trace>,
+    ) -> Result<Tensor> {
+        let mut trace = trace;
+        let start = trace.as_ref().map(|_| Instant::now());
         let (batch, sequence) = ids.dims2()?;
         ensure!(
             types.dims2()? == (batch, sequence) && mask.dims2()? == (batch, sequence),
@@ -310,8 +368,27 @@ impl ControlledBert {
                 .to_device(mask.device())?
                 .to_dtype(DType::F32)?,
         )?;
-        for layer in &self.layers {
-            hidden = layer.forward(&hidden, &extended)?;
+        if let (Some(t), Some(start)) = (trace.as_deref_mut(), start) {
+            t.embedding_ms = start.elapsed().as_secs_f64() * 1000.;
+            t.batch = batch;
+            t.sequence = sequence;
+            t.hidden = self.hidden_size;
+            t.intermediate = 1536;
+        }
+        for (index, layer) in self.layers.iter().enumerate() {
+            let row = trace.as_mut().and_then(|t| {
+                t.layers.push(Layer {
+                    index,
+                    ..Default::default()
+                });
+                t.layers.last_mut()
+            });
+            let begin = row.as_ref().map(|_| Instant::now());
+            let mut clock = Clock { row, last: begin };
+            hidden = layer.forward(&hidden, &extended, &mut clock)?;
+            if let (Some(t), Some(start)) = (clock.row, begin) {
+                t.inclusive_ms = start.elapsed().as_secs_f64() * 1000.;
+            }
             ensure!(
                 hidden.dims3()? == (batch, sequence, self.hidden_size),
                 "controlled BERT layer shape mismatch"
@@ -390,11 +467,11 @@ mod tests {
         let reference = BackendModel::load(vb.clone(), &config, BackendKind::Candle)?;
         let controlled = BackendModel::load(vb, &config, BackendKind::ControlledF32)?;
         let left = reference
-            .forward(&ids, &types, &masks)?
+            .forward(&ids, &types, &masks, None)?
             .flatten_all()?
             .to_vec1::<f32>()?;
         let right = controlled
-            .forward(&ids, &types, &masks)?
+            .forward(&ids, &types, &masks, None)?
             .flatten_all()?
             .to_vec1::<f32>()?;
         ensure!(left.len() == right.len(), "hidden-state length mismatch");

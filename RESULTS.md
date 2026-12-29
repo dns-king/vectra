@@ -202,3 +202,211 @@ A release-mode P-core-affinity screen on the i5-12450H used the same eight MiniL
 | Long | 4 | 7.54 | 7.67 | 7.92 | 16.65 |
 
 The ONNX column times pretokenized transformer execution only, while the Rust columns time VECTRA's embedding pipeline; these are **not equivalent end-to-end throughput measures**. Short controlled-F32 batch-1 results ranged from 72.75 to 139.45 documents/s across blocks. Long batch-4 Q8 was slightly ahead of controlled F32 in each block, but only eight batches were measured per run. Q8 MiniLM stored 3,760,128 bytes for six contraction matrices and added roughly 22–26 ms weight conversion at load. Sampled process peak working set was about 179.2 MiB with Q8 versus 186.8 MiB with F32 in this screen. No synchronized CPU clock, temperature, power or worker-placement trace was captured, and no experimental backend was promoted. A longer paired long-sequence trial with synchronized hardware and scheduler telemetry is needed before a performance conclusion.
+
+## Paired MiniLM contraction study
+
+The primary question was whether replacing the six feed-forward contraction projections with Candle Q8_0 improves long-input batch-4 throughput. The comparison uses the same controlled encoder on both sides. The original Candle BERT remains the default.
+
+### Workload and controls
+
+Windows 11, Core i5-12450H, 16 GB RAM, Rust 1.100.0 release, Candle 0.11.1, Tokenizers 0.22.2. Windows CPU Sets reported four higher-efficiency-class physical cores with SMT (logical processors 0–7 on this host) and four lower-class cores (8–11). The experiment explicitly restricted process affinity to the former and requested four Rayon threads. Process thread counts include non-Rayon threads. No scheduling or power policy changed globally.
+
+MiniLM local files matched revision `0b6dc4ef7c29dba0d2e99a5db0c855c3102310d8` by artifact SHA-256 `4e97e813da90749eeb1fa71df3bb8da6d989c01e015d9187c2ee68e6b324437a`. This establishes content equivalence. Fixture SHA-256 values refer to the original bytes including line endings.
+
+| Fixture | SHA-256 | Token lengths in file order |
+| --- | --- | --- |
+| long_sentences.txt | `37c6ef02f0dfa5e3edca933a6677e614cd5d59fbb4c039134e754c9f16213eb5` | 194, 194, 218, 206, 182, 256, 170, 194 |
+| sentences.txt | `be0e403cca676d22911a0944556d45f943008344042be6dd3cd900bf8687cd3b` | 12, 12, 13, 14, 11, 13, 12, 13 |
+
+The [runner](tools/paired.py) saves the order before launching children. Python random seed 7341 shuffles equal counts of F32-first and Q8-first pairs independently within each workload. Each process loads one backend offline, runs five warm-up batches and then one measured trial. There is no deliberate cooldown. Sequential batches use the same input order, truncation, 64-document tokenizer windows, Candle masked mean and L2 normalization. MiniLM ignores the passage role. Every measured trial cycles the entire fixture to reach 32 batches.
+
+| Group | Batch | Pairs | Documents/process | Actual tokens | Positions including padding |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Long | 4 | 12 | 128 | 25,824 | 30,336 |
+| Long | 1 | 6 | 32 | 6,456 | 6,456 |
+| Short | 4 | 6 | 128 | 1,600 | 1,728 |
+| Short | 1 | 6 | 32 | 400 | 400 |
+
+Throughput divides documents by monotonic elapsed embedding time, including tokenization and output restoration. Per-batch latencies cover scheduled batch execution. Loading, hardware discovery, warm-up, JSON serialization and shutdown are outside the measured trial. The [analysis](tools/analyze_paired.py) uses Q8/F32 within each paired block. The primary estimate is the median paired throughput ratio. The 95% percentile interval uses sorted bootstrap draws 250 and 9,750 of 10,000 (one-based), sampling whole paired blocks with replacement and seed 7341. Secondary configurations are exploratory. Few blocks and possible temporal dependence limit interval precision.
+
+The prespecified practical target was at least 5% median improvement, interval entirely above one, passing numerical gates and no unexplained substantial tail regression. An interval spanning one or material unresolved confounding leaves the result inconclusive.
+
+### Reproduction
+
+Use a stable Rust toolchain, Python 3.10+ and psutil (capture used 7.2.2). Choose logical CPUs from the local topology. The runner requires an explicit list. The following list is specific to the measured host. Supply the local model directory in `VECTRA_MODEL_DIR`. Keep output under an ignored folder. Rerunning the same command resumes completed records after validation. Use one writer per directory and a new directory for a different binary or schedule.
+
+```powershell
+cargo build --release --bin vectra --example quant_matmul_probe
+python tools/paired.py $env:VECTRA_MODEL_DIR outputs/smoke --cpus 0,1,2,3,4,5,6,7 --smoke
+python tools/paired.py $env:VECTRA_MODEL_DIR outputs/study --cpus 0,1,2,3,4,5,6,7
+python tools/analyze_paired.py outputs/study
+python -m unittest discover -s tools
+cargo test --release --test profile -- --ignored --nocapture
+```
+
+The schedule separates uninstrumented pairs, detailed component profiles, matching eight-batch controls and a secondary Candle reference. For a single detailed record add `--profile-transformer` to `bench` with `--experimental-backend controlled-f32` or `controlled-q8-contraction`. Each trial's optional `traces` array follows batch order. For each layer the parent record supplies the backend. With M = batch × padded sequence, H = hidden and I = intermediate, Q/K/V and attention output use M×H×H, expansion M×H×I and contraction M×I×H (M×K×N notation). The analyzer reports totals, means, medians, percentages and residuals. Inclusive layer and transformer times overlap their children and are never added to them.
+
+### Paired results
+
+F = controlled F32, Q = controlled Q8 contraction. Slash-separated values use F/Q order. Throughput columns are medians of process rates. P50 and P95 are milliseconds over pooled batch observations per backend (median and nearest-rank P95). The independent units for uncertainty are pairs.
+
+| Group and batch | Docs/s | Tokens/s | P50 | P95 | Q wins/losses | Median Q/F | 95% interval | Change | Median P95 ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| long × 4 | 10.69/10.70 | 2156.94/2157.87 | 397.94/394.76 | 448.03/444.54 | 8/4 | 1.0039 | 0.9546–1.0179 | +0.39% | 0.990 |
+| long × 1 | 12.08/12.32 | 2436.15/2485.48 | 79.73/78.33 | 111.56/111.53 | 5/1 | 1.0287 | 0.9894–1.0413 | +2.87% | 0.990 |
+| short × 4 | 244.51/271.89 | 3056.43/3398.62 | 15.97/14.57 | 19.14/17.07 | 6/0 | 1.0996 | 1.0733–1.1716 | +9.96% | 0.921 |
+| short × 1 | 140.11/129.34 | 1751.41/1616.71 | 7.25/7.76 | 8.87/15.83 | 1/5 | 0.9259 | 0.7318–0.9844 | -7.41% | 1.158 |
+
+
+| Group | Geometric mean | MAD | IQR | Min | Max | F first | Q first | First half | Last half |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| long × 4 | 0.9976 | 0.0268 | 0.0539 | 0.9317 | 1.0890 | 1.0075 | 0.9874 | 1.0039 | 1.0070 |
+| long × 1 | 1.0193 | 0.0072 | 0.0137 | 0.9580 | 1.0473 | 1.0208 | 1.0352 | 1.0345 | 1.0228 |
+| short × 4 | 1.1139 | 0.0263 | 0.0563 | 1.0631 | 1.1949 | 1.0842 | 1.1151 | 1.1151 | 1.0835 |
+| short × 1 | 0.8641 | 0.0108 | 0.0166 | 0.5489 | 1.0325 | 0.9148 | 0.9269 | 0.9148 | 0.9269 |
+
+Order and half columns are subgroup medians of paired throughput ratios. MAD is unscaled and IQR uses inclusive quartiles.
+
+<details><summary>Individual blocks, including all slow runs</summary>
+
+| Group | Block | First | F docs/s | Q docs/s | Q/F rate | Q/F mean batch time | Q/F P95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| long × 4 | 1 | F | 9.1285 | 9.6671 | 1.0590 | 0.9444 | 0.8913 |
+| long × 4 | 2 | Q | 10.7681 | 10.0321 | 0.9317 | 1.0738 | 1.0529 |
+| long × 4 | 3 | Q | 10.7901 | 10.8561 | 1.0061 | 0.9941 | 1.0087 |
+| long × 4 | 4 | Q | 10.7310 | 10.0584 | 0.9373 | 1.0672 | 1.2215 |
+| long × 4 | 5 | F | 10.8102 | 10.8277 | 1.0016 | 0.9982 | 0.9802 |
+| long × 4 | 6 | Q | 10.0183 | 10.9095 | 1.0890 | 0.9182 | 0.6789 |
+| long × 4 | 7 | F | 10.7321 | 10.0937 | 0.9405 | 1.0633 | 1.1657 |
+| long × 4 | 8 | Q | 10.4586 | 10.5980 | 1.0133 | 0.9867 | 0.9503 |
+| long × 4 | 9 | F | 10.8159 | 10.8238 | 1.0007 | 0.9993 | 0.9996 |
+| long × 4 | 10 | Q | 10.5687 | 10.2384 | 0.9688 | 1.0324 | 1.2297 |
+| long × 4 | 11 | F | 10.5845 | 10.8218 | 1.0224 | 0.9781 | 0.9383 |
+| long × 4 | 12 | F | 10.6513 | 10.7935 | 1.0134 | 0.9869 | 0.9640 |
+| long × 1 | 1 | F | 12.0839 | 11.5769 | 0.9580 | 1.0435 | 1.0715 |
+| long × 1 | 2 | F | 12.1141 | 12.5321 | 1.0345 | 0.9664 | 0.9750 |
+| long × 1 | 3 | Q | 11.8361 | 12.2525 | 1.0352 | 0.9656 | 0.9730 |
+| long × 1 | 4 | F | 11.9373 | 12.1850 | 1.0208 | 0.9796 | 0.9986 |
+| long × 1 | 5 | Q | 12.1104 | 12.3867 | 1.0228 | 0.9781 | 0.9807 |
+| long × 1 | 6 | Q | 12.0663 | 12.6375 | 1.0473 | 0.9546 | 1.0014 |
+| short × 4 | 1 | Q | 243.0671 | 279.1079 | 1.1483 | 0.8705 | 0.9583 |
+| short × 4 | 2 | F | 246.8501 | 267.6305 | 1.0842 | 0.9230 | 1.0037 |
+| short × 4 | 3 | Q | 251.9806 | 280.9821 | 1.1151 | 0.8970 | 0.9232 |
+| short × 4 | 4 | F | 245.9622 | 261.4920 | 1.0631 | 0.9419 | 0.8850 |
+| short × 4 | 5 | F | 231.1086 | 276.1495 | 1.1949 | 0.8380 | 0.5840 |
+| short × 4 | 6 | Q | 241.2366 | 261.3701 | 1.0835 | 0.9230 | 0.9190 |
+| short × 1 | 1 | F | 142.5032 | 130.3618 | 0.9148 | 1.0917 | 1.1247 |
+| short × 1 | 2 | F | 126.9987 | 69.7073 | 0.5489 | 1.8158 | 3.8082 |
+| short × 1 | 3 | Q | 121.1508 | 125.0940 | 1.0325 | 0.9660 | 0.8412 |
+| short × 1 | 4 | Q | 138.4378 | 128.3114 | 0.9269 | 1.0783 | 1.0509 |
+| short × 1 | 5 | Q | 144.5750 | 133.7259 | 0.9250 | 1.0803 | 1.1915 |
+| short × 1 | 6 | F | 141.7882 | 132.7563 | 0.9363 | 1.0681 | 1.2082 |
+
+</details>
+
+### Component attribution and Amdahl estimates
+
+![Softmax led long batch 4, followed by expansion and contraction.](assets/components.svg)
+
+Two eight-batch profiles per backend and workload, separate from the primary timing runs. Each layer component has 96 observations per backend for long batch 4. Embedding preparation includes mask construction (16 observations). Q/K/V include head transforms, and norm rows include residual additions. The disjoint timers use monotonic wall time. Timer bookkeeping, cleanup and layer checks enter the residual. No extra tensor materialization is requested. Percentages use sums over the corresponding profiled runs.
+
+| Long batch 4 | F total ms | Q total ms | F mean ms | F median ms | F % transformer | F % pipeline | Q % pipeline |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| softmax | 1246.736 | 1309.825 | 12.987 | 13.455 | 21.780 | 21.609 | 21.716 |
+| expansion | 909.288 | 944.430 | 9.472 | 9.458 | 15.885 | 15.761 | 15.658 |
+| contraction | 583.132 | 624.110 | 6.074 | 6.028 | 10.187 | 10.107 | 10.347 |
+| scale_mask | 537.791 | 551.937 | 5.602 | 5.794 | 9.395 | 9.321 | 9.151 |
+| scores | 425.357 | 452.522 | 4.431 | 4.392 | 7.431 | 7.373 | 7.503 |
+| activation | 423.929 | 442.104 | 4.416 | 4.488 | 7.406 | 7.348 | 7.330 |
+| query_head | 268.509 | 264.993 | 2.797 | 2.756 | 4.691 | 4.654 | 4.393 |
+| value_head | 259.229 | 271.514 | 2.700 | 2.722 | 4.529 | 4.493 | 4.502 |
+| value_matmul | 258.890 | 265.796 | 2.697 | 2.604 | 4.523 | 4.487 | 4.407 |
+| key_head | 253.950 | 264.579 | 2.645 | 2.692 | 4.436 | 4.402 | 4.387 |
+| attention_output | 163.112 | 172.093 | 1.699 | 1.595 | 2.849 | 2.827 | 2.853 |
+| ffn_norm | 101.159 | 104.118 | 1.054 | 0.997 | 1.767 | 1.753 | 1.726 |
+| attention_norm | 96.669 | 102.936 | 1.007 | 0.990 | 1.689 | 1.676 | 1.707 |
+| merge_heads | 38.505 | 41.076 | 0.401 | 0.394 | 0.673 | 0.667 | 0.681 |
+| embedding_mask | 32.957 | 36.271 | 2.060 | 1.942 | 0.576 | 0.571 | 0.601 |
+
+Inclusive F/Q totals in milliseconds are elapsed 5769.40/6031.53, transformer 5724.28/5983.92, inclusive_layer_ms 5685.50/5941.51, residual 125.07/135.62.
+
+For each workload p is baseline contraction time divided by total profiled embedding time. The measured contraction factor s is F/Q contraction time. Prediction = 1/(1−p+p/s), ceiling = 1/(1−p). Residual is observed minus predicted. The observed ratio is from the independent uninstrumented pairs. Last columns show median elapsed-time ratios with profiling enabled versus disabled on equal eight-batch workloads.
+
+| Group | p | s | Prediction | Ceiling | Observed | Residual | Profile F | Profile Q |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| long × 4 | 0.1011 | 0.9343 | 0.9929 | 1.1124 | 1.0039 | 0.0109 | 0.9774 | 0.9765 |
+| long × 1 | 0.1292 | 1.2747 | 1.0286 | 1.1483 | 1.0287 | 0.0000 | 0.9930 | 1.0094 |
+| short × 4 | 0.2456 | 1.7438 | 1.1170 | 1.3255 | 1.0996 | -0.0174 | 0.9927 | 1.0765 |
+| short × 1 | 0.2443 | 2.2665 | 1.1581 | 1.3233 | 0.9259 | -0.2322 | 1.0060 | 1.0939 |
+
+### Startup and memory
+
+Median milliseconds per process. First batch sums load and first warm-up execution, excluding CLI hardware discovery. At batch 1 this estimates time to first embedding. Q8 conversion is included in load. Sampled peak covers process lifetime and steady working set uses the median of samples within each trial, then the median across processes. Short trials can fall between polls.
+
+| Group | Load F/Q | Q conversion | First batch F/Q | Peak MiB F/Q | Steady MiB F/Q | Extra load ms | Saved ms/doc | Break-even docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| long × 4 | 300.51/308.55 | 22.05 | 660.54/666.05 | 173.7/163.1 | 128.6/121.2 | 7.8 | 0.3563 | 22 |
+| long × 1 | 305.12/295.68 | 19.4 | 401.08/402.33 | 117.6/113.7 | 111.4/105.5 | 14.22 | 2.2976 | 7 |
+| short × 4 | 287.24/312.06 | 20.49 | 316.59/337.76 | 107.6/100.5 | 107.3/100.4 | 8.81 | 0.3645 | 25 |
+| short × 1 | 292.75/333.25 | 22.5 | 304.46/348.27 | 105.5/103.7 | 105.6/98.4 | 43.41 | -0.5656 | unresolved |
+
+Break-even divides median paired extra load by median paired time saved per document, rounded up, only when both are positive. These estimates are conditional on noisy point estimates. No positive saving means no established crossing. A negative startup difference cannot establish faster loading.
+
+The six contraction tensors occupy 14,155,776 bytes in F32 and 3,760,128 bytes in Q8_0 (32 signed bytes and an FP16 scale per block). Other projections and biases remain F32. The original checkpoint is still required. Peak samples can miss temporary conversion buffers. At short batch 1, steady-state coverage was only 5 F and 7 Q samples across six processes per backend, with one F process entirely missed. The two medians can therefore describe different process subsets. The 25-document short batch-4 estimate merits replication. Neither long workload established reliable payback.
+
+### Telemetry and measurement limits
+
+The runner checked the inherited CPU set on launch and while polling. During primary measurement the process had 11 OS threads observed, including support threads. Four Rayon workers were requested through the environment. No elevated scheduler trace was available to identify individual worker residency. The existing LibreHardwareMonitor reader returned null clocks and temperatures and zero package power without elevation. These hardware readings are unavailable. There is no evidence here about thermal or power throttling.
+
+Primary measurement windows contained 548 F and 546 Q process samples (median spacing 267 ms). The median run used 3.76/3.75 CPU-seconds per wall second. Median run-average host utilization was 45.2/46.6%. Host percentages cover polling intervals and can cross a trial boundary. A separate eight-batch F32 check, ordered polling off/on/on/off, measured 3058/2940/3004/2959 ms. Polling changed elapsed time by −3.8% and +1.5% in the two pairs. Its cost remains unresolved.
+
+A Windows Processor Frequency counter sidecar began after the first process. It recorded 131/133 time-aligned primary samples at a median 1.03 s cadence, with zero and three samples for the first two runs. Means of available run-level means across P logical processors were 1995/1994 MHz, and E processors 1808/1797 MHz. These generic readings often repeated a nominal value. They cannot establish effective clocks or explain outliers. To capture equivalent group-zero counters in a separate shell, run `powershell -NoProfile -File tools/sample_frequency.ps1 -OutputPath outputs/clocks.jsonl` after creating the output folder. Pass `--clocks outputs/clocks.jsonl` to the analyzer. Add `--chart` to regenerate the component figure.
+
+The instrumentation controls ran in a separate phase after the detailed profiles. Long batch-4 median enabled/disabled ratios were 0.977 F and 0.977 Q. Individual short batch-1 Q ratios ranged from 0.998 to 1.190. Two controls per backend cannot separate timer overhead from temporal drift. No timing correction was applied. Two additional eight-batch default Candle runs returned 10.791 and 10.745 docs/s. They are excluded from paired estimates.
+
+### Isolated matrix measurements
+
+The existing [probe](examples/quant_matmul_probe.rs) accepts optional M values. M is batch × padded length. The controlled Q8 path explicitly reshapes to two dimensions and Candle 0.11.1 linear flattens contiguous inputs. These are synthetic dense products, excluding bias, model loading, one-time weight conversion and residual work. M = 12 and 56 represent short batches of one and four, 194 represents long batch one and 872 and 1024 cover both long batch-four shapes.
+
+For each shape one process used four requested Rayon threads and the same explicit P-core affinity. Each path used three warm-ups and 12 measured calls in fixed F32, reconstructed F32, genuine Q8 order. Each latency cell is median/P95 in milliseconds (nearest-rank P95 is the maximum with 12 calls). Factor = F32 median divided by Q8 median. Error = maximum absolute output error versus F32 for Q8/reconstruction. The [summary tool](tools/projection_summary.py) also reports corresponding cosines and bytes. The reconstructed control runs floating-point matmul after dequantizing once. The genuine path requires `QMatMul::QTensor`. Any internal activation packing is included in that operator and was not separately measurable.
+
+With CPU affinity already set for the experiment shell, run
+
+```powershell
+$env:RAYON_NUM_THREADS = '4'
+.\target\release\examples\quant_matmul_probe.exe 12 56 194 872 1024 | python tools/projection_summary.py
+```
+
+| M | K | N | F32 | Q8 | Reconstructed | Factor | Max errors |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | 1536 | 384 | 0.618/0.759 | 0.071/0.079 | 0.369/0.616 | 8.69 | 0.0224/0.0141 |
+| 12 | 384 | 384 | 0.157/0.186 | 0.100/0.128 | 0.093/0.309 | 1.57 | 0.0077/0.0055 |
+| 12 | 384 | 1536 | 0.178/0.233 | 0.263/0.274 | 0.193/0.274 | 0.68 | 0.0107/0.0077 |
+| 56 | 1536 | 384 | 0.440/0.624 | 0.395/0.514 | 0.414/0.482 | 1.11 | 0.0224/0.0141 |
+| 56 | 384 | 384 | 0.165/0.271 | 0.380/0.580 | 0.126/0.179 | 0.43 | 0.0089/0.0057 |
+| 56 | 384 | 1536 | 0.336/0.572 | 1.199/1.535 | 0.312/0.411 | 0.28 | 0.0109/0.0080 |
+| 194 | 1536 | 384 | 0.825/1.387 | 1.064/1.621 | 0.878/0.950 | 0.78 | 0.0232/0.0143 |
+| 194 | 384 | 384 | 0.393/0.549 | 1.467/1.747 | 0.370/0.392 | 0.27 | 0.0093/0.0058 |
+| 194 | 384 | 1536 | 0.976/1.008 | 5.437/5.661 | 0.980/1.040 | 0.18 | 0.0116/0.0080 |
+| 872 | 1536 | 384 | 3.168/4.737 | 5.654/6.083 | 3.642/5.675 | 0.56 | 0.0232/0.0146 |
+| 872 | 384 | 384 | 1.016/1.885 | 6.180/6.999 | 0.968/1.800 | 0.16 | 0.0096/0.0058 |
+| 872 | 384 | 1536 | 4.042/6.350 | 21.526/26.406 | 4.082/6.623 | 0.19 | 0.0122/0.0081 |
+| 1024 | 1536 | 384 | 4.795/8.083 | 6.471/7.171 | 4.072/7.104 | 0.74 | 0.0232/0.0146 |
+| 1024 | 384 | 384 | 1.086/1.368 | 7.408/9.370 | 1.084/2.264 | 0.15 | 0.0103/0.0058 |
+| 1024 | 384 | 1536 | 4.711/7.900 | 26.049/30.326 | 4.698/7.410 | 0.18 | 0.0122/0.0081 |
+
+On the sampled contraction shapes Q8 beat F32 at 12 and 56 rows and lost at 194, 872 and 1,024. There is no measured crossover between the sampled points. The 12-row result is particularly sensitive to fixed path order and cold CPU state. Expansion lost at every shape. For square projections the storage comparison was 589,824 versus 156,672 bytes, and for each feed-forward projection 2,359,296 versus 626,688 bytes.
+
+### Numerical checks
+
+The [fixture regression](tests/profile.rs) used all 16 benchmark texts, a duplicate and an over-limit input, with both batching strategies at sizes 1 and 4. Both controlled paths produced identical traced and untraced embeddings. Against original Candle single-input outputs, maximum coordinate error, minimum cosine and maximum relative L2 were 1.12e−7, >0.999999999999 and 6.72e−7 for controlled F32 and 0.002987, 0.999844 and 0.01768 for Q8. The existing Q8 limits of 0.01, 0.9997 and 0.03 held. Tests also checked dimensions, normalization, ordering, truncation and all six layer traces. Loading rejects fallback from the quantized operator.
+
+The existing [E5 diagnostic](tests/fixtures/backend_geometry.json) was rerun with query and passage roles. All three backends scored Recall@1 of 10/12, Recall@5 of 11/12 and MRR 0.8869. Controlled F32 preserved all rankings. Q8 preserved top-1 and top-3 membership, with 96.67% top-five overlap, five changed full rankings and 0.002184 maximum pairwise cosine distortion. These 12 synthetic pairs provide limited regression coverage.
+
+### Interpretation
+
+**Long batch 4 was inconclusive.** Eight Q8 wins yielded a median +0.39%, well below the 5% target, with an interval spanning zero. F-first pairs favored Q8 by 0.75% while Q-first pairs favored F32 by 1.26%. The two halves had similar medians. One Q8 tail ratio reached 1.23. The long batch-1 estimate also crossed parity. All observations were retained.
+
+Short batch 4 showed a promising exploratory +9.96% in six wins. The measured in-model contraction factor of 1.744 predicted +11.70%. Short batch 1 instead regressed by 7.41% despite a projected +15.81%. That case includes a 0.549 throughput ratio and higher tail latency. Different process states and short profiling windows can violate the fixed-other-cost assumption. Layout, activation packing, cache behavior and worker placement remain possible explanations without direct attribution.
+
+Keep selective Q8 experimental. At long batch 4, even eliminating contraction entirely would yield only 1.112× under fixed other costs. Softmax accounted for 21.61% of the F32 pipeline, suggesting a 1.276× ideal bound if it alone became free. The next experiment should isolate masked attention softmax at 218 and 256 positions with 12 heads, preserving masks and F32 numerical checks, then measure any candidate end to end in a longer paired repeat.

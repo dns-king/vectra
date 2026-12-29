@@ -109,6 +109,8 @@ enum Command {
         bucket_window_size: usize,
     },
     Bench {
+        #[arg(long)]
+        profile_transformer: bool,
         #[arg(long, value_enum, default_value_t = CliBackend::Candle, hide = true)]
         experimental_backend: CliBackend,
         #[arg(long, hide = true)]
@@ -146,6 +148,8 @@ struct Record<'a> {
 }
 #[derive(Serialize)]
 struct BenchRecord {
+    load_start_unix_ms: u64,
+    first_warmup_ms: Option<f64>,
     pooling_kernel: &'static str,
     model: vectra::ModelMetadata,
     embedding_role: &'static str,
@@ -198,6 +202,8 @@ struct BenchRecord {
 }
 #[derive(Serialize)]
 struct TrialRecord {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    traces: Vec<vectra::backend::Trace>,
     trial: usize,
     start_unix_ms: u64,
     end_unix_ms: u64,
@@ -364,6 +370,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Bench {
+            profile_transformer,
             experimental_backend,
             experimental_fused_pooling,
             model,
@@ -391,6 +398,7 @@ fn main() -> Result<()> {
             );
             let dataset_sha256 = sha256_file(&input_file)?;
             let texts = lines(&input_file)?;
+            let load_start_unix_ms = unix_ms()?;
             let start = Instant::now();
             let kind = ModelKind::from(model);
             let mut runtime = EmbeddingRuntime::load_with_backend(
@@ -399,6 +407,7 @@ fn main() -> Result<()> {
                 experimental_backend.into(),
             )?;
             runtime.set_experimental_fused_pooling(experimental_fused_pooling);
+            runtime.set_transformer_profiling(profile_transformer)?;
             let load_ms = start.elapsed().as_secs_f64() * 1000.0;
             let maximum_batch = *batch_sizes.iter().max().context("no batch sizes")?;
             let repetitions = (maximum_batch * iterations).div_ceil(texts.len()).max(1);
@@ -439,12 +448,17 @@ fn main() -> Result<()> {
                 };
                 batching.validate()?;
                 let warmup_start_unix_ms = unix_ms()?;
+                let mut first_warmup_ms = None;
                 for i in 0..warmup {
                     let start = (i * size) % workload.len();
                     let batch: Vec<String> = (0..size)
                         .map(|j| workload[(start + j) % workload.len()].clone())
                         .collect();
+                    let first = Instant::now();
                     runtime.embed_texts_with_strategy(&batch, role.into(), batching)?;
+                    if i == 0 {
+                        first_warmup_ms = Some(first.elapsed().as_secs_f64() * 1000.);
+                    }
                 }
                 let mut trial_records = Vec::with_capacity(trials);
                 let mut all_latencies = Vec::new();
@@ -454,7 +468,7 @@ fn main() -> Result<()> {
                 for trial in 0..trials {
                     let trial_wall_start = unix_ms()?;
                     let trial_start = Instant::now();
-                    let (_, profile) =
+                    let (_, mut profile) =
                         runtime.embed_texts_profiled(&workload, role.into(), batching)?;
                     let elapsed_ms = trial_start.elapsed().as_secs_f64() * 1000.0;
                     let trial_wall_end = unix_ms()?;
@@ -463,6 +477,7 @@ fn main() -> Result<()> {
                     sorted.sort_by(f64::total_cmp);
                     let token_count = profile.actual_tokens;
                     let stages = StageRecord::from(&profile);
+                    let traces = std::mem::take(&mut profile.traces);
                     stage_totals.tokenization += stages.tokenization;
                     stage_totals.planning += stages.planning;
                     stage_totals.tensor_construction += stages.tensor_construction;
@@ -476,6 +491,7 @@ fn main() -> Result<()> {
                         representative = Some(profile);
                     }
                     trial_records.push(TrialRecord {
+                        traces,
                         trial: trial + 1,
                         start_unix_ms: trial_wall_start,
                         end_unix_ms: trial_wall_end,
@@ -515,6 +531,8 @@ fn main() -> Result<()> {
                 let mut sorted = all_latencies.clone();
                 sorted.sort_by(f64::total_cmp);
                 let record = BenchRecord {
+                    load_start_unix_ms,
+                    first_warmup_ms,
                     pooling_kernel: if experimental_fused_pooling {
                         "experimental_fused_cpu"
                     } else {

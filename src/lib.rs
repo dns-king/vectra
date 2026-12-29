@@ -126,6 +126,7 @@ impl BatchingConfig {
 
 #[derive(Debug, Default, Serialize)]
 pub struct PipelineProfile {
+    pub traces: Vec<backend::Trace>,
     pub tokenization_windows: usize,
     pub tokenization_ms: f64,
     pub planning_ms: f64,
@@ -214,6 +215,7 @@ pub struct ModelMetadata {
 
 pub struct EmbeddingRuntime {
     model: BackendModel,
+    trace_enabled: bool,
     backend: BackendKind,
     kind: ModelKind,
     tokenizer: Tokenizer,
@@ -507,6 +509,7 @@ impl EmbeddingRuntime {
         );
         Ok(Self {
             model,
+            trace_enabled: false,
             backend,
             kind,
             tokenizer,
@@ -554,6 +557,14 @@ impl EmbeddingRuntime {
         })
     }
 
+    pub fn set_transformer_profiling(&mut self, enabled: bool) -> Result<()> {
+        ensure!(
+            !enabled || self.backend != BackendKind::Candle,
+            "component profiling requires a controlled backend"
+        );
+        self.trace_enabled = enabled;
+        Ok(())
+    }
     pub fn backend(&self) -> BackendKind {
         self.backend
     }
@@ -774,7 +785,13 @@ impl EmbeddingRuntime {
         profile.tensor_construction_ms += tensor_start.elapsed().as_secs_f64() * 1000.0;
 
         let forward_start = Instant::now();
-        let hidden = self.model.forward(&ids, &types, &mask)?;
+        let trace = if self.trace_enabled {
+            profile.traces.push(Default::default());
+            profile.traces.last_mut()
+        } else {
+            None
+        };
+        let hidden = self.model.forward(&ids, &types, &mask, trace)?;
         ensure!(
             hidden.dims3()? == (batch.len(), sequence, DIMENSION),
             "unexpected BERT output shape"
